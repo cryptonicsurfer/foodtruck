@@ -36,7 +36,13 @@ FROM base AS runner
 WORKDIR /app
 # Säkerhetsuppdateringar från Debian vid varje bygge — basimagen byggs om uppströms med
 # fördröjning (perl/libpcre2-fixar saknades i node:22-slim 2026-10-19).
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+# Pakethanterarna (npm, npx, corepack och dess pnpm/pnpx/yarn-länkar från `corepack enable` i base)
+# används aldrig när appen kör (CMD node server.js). npm stod för de flesta av Trivys fynd (bf-ops
+# ATT-GORA 36, mönstret från KW #244). Samma lager som apt, så att filerna inte ligger kvar under.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/lib/node_modules /opt/yarn-v* "$PNPM_HOME" \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+      /usr/local/bin/pnpm /usr/local/bin/pnpx
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
