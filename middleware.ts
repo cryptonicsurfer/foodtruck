@@ -3,7 +3,9 @@
 //   1. Alla inkommande x-foodtruck-* tas bort. De är middlewares egna och får aldrig komma utifrån.
 //   2. Metoden och den råa vägen skrivs i x-foodtruck-metod och x-foodtruck-vag, med x-foodtruck-intern (HMAC), så att
 //      inloggad() i lib/anvandare.ts kan pröva konto:s signatur själv i varje server action (M2).
-//   3. En publik väg (lib/publika.ts) släpps igenom utan att signaturen prövas.
+//   3. En publik väg (lib/publika.ts) släpps igenom utan att signaturen prövas. Undantag: en server action (rubriken
+//      Next-Action, vilken metod som helst) på en publik väg kräver signatur, annars 401 (t21). Next kör en action på
+//      vilken sida som helst, och lib/anvandare.ts svarar då med 401 inuti en HTTP 200: spärren här ger 401 före all appkod.
 //   4. Allt annat kräver en giltig signatur från konto med rollen Head of Foodtruck eller Foodtrucker. Utan den: 401,
 //      ingen omdirigering. konto:s forward_auth har redan skickat en webbläsare utan session till inloggningen, så den
 //      som kommer hit utan signatur har gått förbi Caddy.
@@ -23,11 +25,12 @@ export function middleware(req: NextRequest) {
   const vag = raVag(req)
   for (const [k, v] of Object.entries(interna_rubriker(req.method, vag))) headers.set(k, v)
 
-  if (publik(vag)) return NextResponse.next({ request: { headers } })
+  const action = req.headers.has("next-action")
+  if (publik(vag) && !action) return NextResponse.next({ request: { headers } })
 
   const anv = ur_rubriker((n) => req.headers.get(n), req.method, vag)
   if (!anv) {
-    if (vag.toLowerCase().startsWith("/api/") || req.headers.get("next-action")) {
+    if (vag.toLowerCase().startsWith("/api/") || action) {
       return NextResponse.json({ error: "Inte inloggad" }, { status: 401 })
     }
     return new NextResponse(SIDA_401, { status: 401, headers: { "content-type": "text/html; charset=utf-8" } })

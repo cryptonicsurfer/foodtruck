@@ -99,3 +99,28 @@ test("inkommande x-foodtruck-* tas bort och skrivs om, också på en publik väg
   assert.notEqual(till_appen(r, INTERNA.intern), "falsk")
   assert.equal(till_appen(r, "x-foodtruck-annat"), null)
 })
+
+// t21 (konto specs/c2-foodtruck.md): Next kör en server action på vilken sida som helst, också en publik.
+for (const vag of ["/idag", "/favicon.ico", "/robots.txt", "/manifest.json", "/_next/static/chunks/main.js"]) {
+  test(`server action på en publik väg utan signatur ger HTTP 401: ${vag}`, async () => {
+    for (const metod of ["POST", "GET"]) {
+      const r = anrop(vag, { metod, rubriker: { "Next-Action": "40a08324ba451f8d49678af0d3cedc69c6c3771942" } })
+      assert.equal(r.status, 401, `${metod} ${vag}`)
+      assert.deepEqual(await r.json(), { error: "Inte inloggad" })
+    }
+    // Tom rubrik räknas också: Next tittar bara på om den finns.
+    assert.equal(anrop(vag, { metod: "POST", rubriker: { "Next-Action": "" } }).status, 401, vag)
+    // Förfalskad signatur, eller signerad för en annan väg, räcker inte.
+    assert.equal(anrop(vag, { metod: "POST", rubriker: { "Next-Action": "x", ...konto("POST", "/admin") } }).status, 401, vag)
+  })
+}
+
+test("server action på /idag med giltig signatur släpps vidare med rubrikerna", () => {
+  const r = anrop("/idag", { metod: "POST", rubriker: { "Next-Action": "x", ...konto("POST", "/idag", { p: AGARE }) } })
+  assert.ok(vidare(r))
+  assert.ok(till_appen(r, "x-foodtruck-intern"))
+})
+
+test("en vanlig POST på /idag utan Next-Action släpps som förut", () => {
+  assert.ok(vidare(anrop("/idag", { metod: "POST" })))
+})
