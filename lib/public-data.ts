@@ -1,37 +1,26 @@
 /**
  * Server-only data access for the public control page (/idag) and the cancellation log.
  *
- * Everything here uses the service account `foodtruck.public@falkenberg.se`
- * (PUBLIC_SCHEDULE_TOKEN): read on a few named fields of spaces, foodtrucks, bookings
- * and blocks, create + read on `foodtruck_cancelled_bookings`, nothing else. Created by
- * ops/directus/public-schedule-schema.sh. No owner names or e-mail can leave through
- * this account, because it cannot read them.
+ * C2 (konto specs/c2-foodtruck.md, "Tjänstekontona"): no service account and no token.
+ * - /idag reads ANONYMOUSLY through data-api (lib/data-api.ts `anonymt`). data-api gives an anonymous call only the read
+ *   rules of the public policy for foodtruck, with the same field list as before: no owner, no contact details.
+ * - The cancellation log is written by the user who cancels, with their own id (`cancelBooking` in app/actions.ts).
+ *   Foodtruckers only for their own truck (the rule is in data-api).
  *
- * Off unless PUBLIC_SCHEDULE_ENABLED=1 and the token is set: the page answers 404 and
- * cancellations are simply not logged.
+ * The page is off unless PUBLIC_SCHEDULE_ENABLED=1 (404). The cancellation log is written either way.
  */
-import { serverEnv } from "@/lib/env"
+import { anonymt, dataApi } from "./data-api.ts"
+import type { Anvandare } from "./anvandare.ts"
 import { addDays, withZone, type RawBooking, type RawCancelled, type RawSpace } from "./public-schedule.ts"
 
 export const CANCELLED = "foodtruck_cancelled_bookings"
 
-function token(): string | null {
-  return process.env.PUBLIC_SCHEDULE_TOKEN || null
-}
-
 export function publicScheduleEnabled(): boolean {
-  return process.env.PUBLIC_SCHEDULE_ENABLED === "1" && Boolean(token())
+  return process.env.PUBLIC_SCHEDULE_ENABLED === "1"
 }
 
-async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${serverEnv.DIRECTUS_URL}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}`, ...(init.headers ?? {}) },
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
-  })
-  if (!res.ok) throw new Error(`Directus svarade ${res.status} på ${path.split("?")[0]}`)
-  return res.status === 204 ? (undefined as T) : ((await res.json()) as { data: T }).data
+function req<T>(path: string): Promise<T> {
+  return anonymt<T>(path, AbortSignal.timeout(8000))
 }
 
 export type DayData = {
@@ -42,7 +31,7 @@ export type DayData = {
   cancelled: RawCancelled[] | null
 }
 
-// The page is open to anyone, so Directus is asked at most once per day-key per 20 s.
+// The page is open to anyone, so data-api is asked at most once per day-key per 20 s.
 // The Maps live on globalThis: Next bundles this module once for the page and once for
 // the server actions, and logCancellation() (actions) must clear the page's cache.
 const TTL_MS = 20_000
@@ -91,44 +80,27 @@ async function fetchDay(day: string): Promise<DayData> {
 type Named = { id: number | string; name?: string | null } | null
 export type BookingSnapshot = { id: number | string; foodtruck: Named; space: Named; start: string; end: string; date_created?: string | null }
 
-/**
- * Read a booking just before it is deleted, so the cancellation can be logged.
- * Returns null when the feature is off or the read fails — a cancellation must never
- * be stopped by the log.
- */
-export async function snapshotBooking(id: string): Promise<BookingSnapshot | null> {
-  if (!publicScheduleEnabled() || !/^\d+$/.test(String(id))) return null
+/** Write the cancelled booking to the log, as the user who cancelled. Never throws: a failed log write never stops a
+ *  cancellation. */
+export async function logCancellation(b: BookingSnapshot | null, anv: Anvandare): Promise<void> {
+  if (!b) return
   try {
-    return await req<BookingSnapshot>(`/items/foodtruck_bookings/${id}?fields=id,foodtruck.id,foodtruck.name,space.id,space.name,start,end,date_created`)
-  } catch (e) {
-    console.error("Avbokningslogg: kunde inte läsa bokningen före avbokning:", e)
-    return null
-  }
-}
-
-/** Write the cancelled booking to the log. Never throws. */
-export async function logCancellation(b: BookingSnapshot | null): Promise<void> {
-  if (!b || !publicScheduleEnabled()) return
-  try {
-    await req(`/items/${CANCELLED}?fields=id`, {
-      method: "POST",
-      body: JSON.stringify({
-        booking: Number(b.id),
-        foodtruck: b.foodtruck?.id ?? null,
-        space: b.space?.id ?? null,
-        // names are stored too, so the history survives a deleted foodtruck or space
-        foodtruck_name: b.foodtruck?.name ?? null,
-        space_name: b.space?.name ?? null,
-        start: b.start,
-        end: b.end,
-        // foodtruck_bookings.date_created is a naive UTC timestamp
-        booked_at: b.date_created ? withZone(b.date_created) : null,
-        cancelled_at: new Date().toISOString(),
-        source: "app",
-      }),
-    })
+    await dataApi.createCancelledBooking({
+      booking: Number(b.id),
+      foodtruck: b.foodtruck?.id ?? null,
+      space: b.space?.id ?? null,
+      // names are stored too, so the history survives a deleted foodtruck or space
+      foodtruck_name: b.foodtruck?.name ?? null,
+      space_name: b.space?.name ?? null,
+      start: b.start,
+      end: b.end,
+      // foodtruck_bookings.date_created is a naive UTC timestamp
+      booked_at: b.date_created ? withZone(b.date_created) : null,
+      cancelled_at: new Date().toISOString(),
+      source: "app",
+    }, anv)
     cache.clear()
   } catch (e) {
-    console.error(`Avbokningslogg: kunde inte logga avbokningen av bokning ${b.id}:`, e)
+    console.error(`Avbokningslogg: kunde inte logga avbokningen av bokning ${b.id}:`, (e as Error).message)
   }
 }

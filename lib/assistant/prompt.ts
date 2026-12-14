@@ -25,7 +25,7 @@ Nya platser:
 - Passen följer mallen i policyn om användaren inte säger annat.
 
 Foodtruckers:
-- Ny foodtrucker kräver förnamn, efternamn, e-post och foodtruckens namn. Fråga aldrig efter lösenord: ägaren får ett mejl och väljer eget.
+- Ny foodtrucker kräver förnamn, efternamn, e-post och foodtruckens namn. Fråga aldrig efter lösenord: ägaren loggar in med en kod via mejl.
 - När någon "ska bort" föreslår du först inaktivering. Ta bort bara när användaren uttryckligen vill det.
 
 Allmänt:

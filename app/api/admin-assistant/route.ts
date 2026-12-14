@@ -34,17 +34,17 @@ export async function POST(req: Request) {
     .filter((m): m is { role: "user"; content: string } => m.role === "user")
     .map((m) => m.content.replace(/^\[Idag:[^\]]*\]\n/, ""))
     .join("\n")
-  const ctx = { token: g.token, userId: g.userId, prompt: asked.slice(-2000) }
+  const ctx = { anv: g.anv, prompt: asked.slice(-2000) }
   // One snapshot per request, loaded on the first tool call that needs data
   let snapshot: Promise<Snapshot> | null = null
-  const getData = () => (snapshot ??= loadSnapshot(g.token))
+  const getData = () => (snapshot ??= loadSnapshot(g.anv))
 
   // The client appends exactly what this request added (the history may have been trimmed)
   const sentCount = messages.length
   const events: UiEvent[] = []
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
-      const { message } = await chat([{ role: "system", content: SYSTEM_PROMPT }, ...messages], TOOLS, g.userId)
+      const { message } = await chat([{ role: "system", content: SYSTEM_PROMPT }, ...messages], TOOLS, g.anv.id)
       messages = [...messages, message]
       if (!message.tool_calls?.length) break
       let ends = false

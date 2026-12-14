@@ -1,492 +1,267 @@
 'use server'
 
-import { cookies } from 'next/headers'
-import { revalidatePath, revalidateTag } from 'next/cache'
-import { directusServer, DirectusLoginError } from '@/lib/directus-server'
-import { serverEnv } from '@/lib/env'
-import { slotTypeFromHour } from '@/lib/booking-rules'
-import { hasAdminAccess } from '@/lib/admin-access'
-import { snapshotBooking, logCancellation } from '@/lib/public-data'
+// Serveråtgärderna (C2, konto specs/c2-foodtruck.md). Varje exporterad åtgärd börjar med inloggad() eller kravAdmin()
+// (lib/anvandare.ts), som prövar konto:s signatur själv, innan något anrop görs mot data-api. tests/actions.test.mjs
+// läser filen och kontrollerar det. Admin-åtgärderna (F45) börjar med kravAdmin().
+// Relativa importer med .ts och next/*.js: filen laddas också av proven (node --test).
+import { revalidatePath, revalidateTag } from 'next/cache.js'
+import { inloggad, kravAdmin, Nekad, type Anvandare } from '../lib/anvandare.ts'
+import { dataApi, DataApiFel } from '../lib/data-api.ts'
+import { slotTypeFromHour } from '../lib/booking-rules.ts'
+import { logCancellation, type BookingSnapshot } from '../lib/public-data.ts'
+import { skickaBokningsbekraftelse } from '../lib/bokningsmejl.ts'
 
-/**
- * Login with email and password, plus a one-time code for accounts with 2FA.
- * On failure, `code` tells the form what to do: "otp_required" → show the code field.
- */
-export async function login(email: string, password: string, otp?: string) {
-  try {
-    const response = await directusServer.login(email, password, otp || undefined)
-    
-    // Set access token in a cookie
-    const cookieStore = await cookies()
-    cookieStore.set('access_token', response.data.access_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 60 * 60, // 1 hour
-    })
-    
-    cookieStore.set('refresh_token', response.data.refresh_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 60 * 60, // 1 hour
-    })
-    
-    // Tokens stay in the httpOnly cookies; never hand them to the browser
-    return { success: true }
-  } catch (error) {
-    console.error('Login error:', error)
+/** Svaret från varje åtgärd, som förut: { success, data?, error? }. `status` är 401/403 (Nekad), 400/403/409 (appens
+ *  egna kontroller) eller data-api:s status. */
+type Svar = { success: boolean; data?: any; error?: string; status?: number; warning?: string }
+type Fel = { success: false; error: string; status?: number }
 
-    if (error instanceof DirectusLoginError) {
-      switch (error.code) {
-        case 'INVALID_OTP':
-          // Directus sends the same code for a missing and a wrong code
-          return otp
-            ? { success: false, code: 'invalid_otp', error: 'Fel kod. Prova igen med en ny kod från din autentiseringsapp.' }
-            : { success: false, code: 'otp_required', error: 'Ange koden från din autentiseringsapp.' }
-        case 'INVALID_CREDENTIALS':
-          return { success: false, code: 'invalid_credentials', error: 'Fel e-post eller lösenord.' }
-        case 'REQUESTS_EXCEEDED':
-          return { success: false, code: 'rate_limited', error: 'För många försök. Vänta en stund och prova igen.' }
-        default:
-          return { success: false, code: 'failed', error: 'Inloggningen misslyckades. Prova igen.' }
-      }
-    }
-
-    return { success: false, code: 'failed', error: 'Kunde inte nå servern. Kontrollera anslutningen och prova igen.' }
-  }
+/** Ett fel som svar. Nekad (401/403) och data-api:s status följer med, så att sidan och proven ser vad som hände. */
+function fel(error: unknown, fallback: string): Fel {
+  if (error instanceof Nekad) return { success: false, error: error.message, status: error.status }
+  if (error instanceof DataApiFel) return { success: false, error: error.message, status: error.status }
+  return { success: false, error: error instanceof Error ? error.message : fallback }
 }
 
-/**
- * Request password reset
- */
-export async function requestPasswordReset(email: string) {
-  try {
-    const resetUrl = `${serverEnv.APP_URL}/auth/password-reset`
-    console.log(`Requesting password reset with resetUrl: ${resetUrl}`);
-    
-    const response = await directusServer.requestPasswordReset(email, resetUrl)
-    
-    // Password reset requests may return a 204 No Content, which is a success with no data
-    return { success: true, data: response.data || {} }
-  } catch (error) {
-    console.error('Password request error:', error)
-    
-    // Provide a more user-friendly error message
-    let errorMessage = 'Failed to request password reset';
-    
-    if (error instanceof Error) {
-      errorMessage = error.message;
-      
-      // Make password request errors more user-friendly
-      if (errorMessage.includes('not found') || errorMessage.includes('no matching user')) {
-        errorMessage = 'If your email is registered, you will receive a password reset link.';
-        // Note: For security, we don't want to reveal whether an email exists in the system
-        // So we return "success" even when there's an error for email not found
-        return { success: true, data: {} };
-      } else if (errorMessage.includes('network') || errorMessage.includes('connection')) {
-        errorMessage = 'Unable to connect to the server. Please check your internet connection.';
-      }
-    }
-    
-    return { success: false, error: errorMessage }
-  }
+/** Den egna vagnen, eller null (Head of Foodtruck har ingen). */
+async function egenVagn(anv: Anvandare) {
+  const response = await dataApi.getFoodTruckByUser(anv)
+  return response.data && response.data.length > 0 ? response.data[0] : null
 }
 
-/**
- * Reset password with token
- */
-export async function resetPassword(token: string, password: string) {
-  try {
-    const response = await directusServer.resetPassword(token, password)
-    
-    return { success: true, data: response.data }
-  } catch (error) {
-    console.error('Password reset error:', error)
-    
-    // Provide a more user-friendly error message
-    let errorMessage = 'Failed to reset password';
-    
-    if (error instanceof Error) {
-      errorMessage = error.message;
-      
-      // Make password reset errors more user-friendly
-      if (errorMessage.includes('expired') || errorMessage.includes('invalid token')) {
-        errorMessage = 'Your password reset link has expired or is invalid. Please request a new one.';
-      } else if (errorMessage.includes('network') || errorMessage.includes('connection')) {
-        errorMessage = 'Unable to connect to the server. Please check your internet connection.';
-      }
-    }
-    
-    return { success: false, error: errorMessage }
-  }
-}
+const sammaId = (a: unknown, b: unknown) => a !== null && a !== undefined && String(a) === String(b)
 
 /**
- * Get current user data
+ * Den inloggade, ur konto:s rubriker. Inget anrop mot data-api: rollen kommer ur X-User-Role.
+ * Formen är densamma som förut (first_name, role.name, isAdmin), så att sidorna fungerar som de gjorde.
  */
-export async function getCurrentUser() {
+export async function getCurrentUserWithRole(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
+    const anv = await inloggad()
+    return {
+      success: true,
+      data: {
+        id: anv.id,
+        email: anv.email,
+        first_name: anv.name,
+        last_name: '',
+        role: { name: anv.roll },
+        isAdmin: anv.admin,
+      },
     }
-    
-    const response = await directusServer.getCurrentUser(token)
-    
-    return { success: true, data: response.data }
   } catch (error) {
-    console.error('Get user error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to get user data' 
-    }
+    return fel(error, 'Failed to get user data')
   }
 }
 
 /**
  * Get user's food truck
  */
-export async function getUserFoodTruck() {
+export async function getUserFoodTruck(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-    
-    const response = await directusServer.getFoodTruckByUser(token)
-    
-    // Return the first food truck (users should only have one food truck)
-    return { 
-      success: true, 
-      data: response.data && response.data.length > 0 ? response.data[0] : null
-    }
+    const anv = await inloggad()
+    return { success: true, data: await egenVagn(anv) }
   } catch (error) {
-    console.error('Get food truck error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to get food truck data' 
-    }
+    console.error('Get food truck error:', (error as Error).message)
+    return fel(error, 'Failed to get food truck data')
   }
 }
 
+/** Fälten en foodtruckare får ändra på sin egen vagn (F16). Aldrig `user` eller `active`. */
+const EGNA_FALT = ['name', 'description', 'image'] as const
+
 /**
- * Update food truck information
+ * Update the user's own food truck (F16): bara den egna vagnen, och bara namn, beskrivning och bild.
  */
-export async function updateFoodTruck(id: string, data: any) {
+export async function updateFoodTruck(id: string, data: any): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
+    const anv = await inloggad()
+    const falt = Object.keys(data ?? {})
+    if (falt.some((f) => !(EGNA_FALT as readonly string[]).includes(f))) {
+      return { success: false, error: 'Bara namn, beskrivning och bild kan ändras här', status: 400 }
     }
-    
-    const response = await directusServer.updateFoodTruck(id, data, token)
-    
+    const vagn = await egenVagn(anv)
+    if (!vagn || !sammaId(vagn.id, id)) {
+      return { success: false, error: 'Du kan bara ändra din egen foodtruck', status: 403 }
+    }
+    const response = await dataApi.updateFoodTruck(String(vagn.id), data, anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Update food truck error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to update food truck' 
-    }
+    console.error('Update food truck error:', (error as Error).message)
+    return fel(error, 'Failed to update food truck')
   }
 }
 
 /**
- * Upload image for food truck
+ * Upload image (food truck image or document file). Always to the foodtruck folder.
  */
-export async function uploadFoodTruckImage(formData: FormData) {
+export async function uploadFoodTruckImage(formData: FormData): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-    
-    // 1. Upload the file to Directus
-    const fileResponse = await directusServer.uploadFile(formData, token)
-    
+    const anv = await inloggad()
+    const fileResponse = await dataApi.uploadFile(formData, anv)
     if (!fileResponse || !fileResponse.data || !fileResponse.data.id) {
       throw new Error('File upload failed')
     }
-    
-    // Return the file ID and information
-    return { 
-      success: true, 
-      data: fileResponse.data 
-    }
+    return { success: true, data: fileResponse.data }
   } catch (error) {
-    console.error('Image upload error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to upload image' 
-    }
+    console.error('Image upload error:', (error as Error).message)
+    return fel(error, 'Failed to upload image')
   }
 }
 
 /**
  * Get food truck bookings
  */
-export async function getFoodTruckBookings(foodTruckId: string) {
+export async function getFoodTruckBookings(foodTruckId: string): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-    
-    const response = await directusServer.getFoodTruckBookings(foodTruckId, token)
-    
-    // Tag the request so it can be revalidated later
+    const anv = await inloggad()
+    const response = await dataApi.getFoodTruckBookings(foodTruckId, anv)
     revalidateTag(`bookings-${foodTruckId}`)
     revalidateTag('bookings')
-    
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Get bookings error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to get bookings' 
-    }
+    console.error('Get bookings error:', (error as Error).message)
+    return fel(error, 'Failed to get bookings')
   }
 }
 
 /**
  * Get booking rules
  */
-export async function getBookingRules() {
+export async function getBookingRules(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-    
-    const response = await directusServer.getBookingRules(token)
-    
+    const anv = await inloggad()
+    const response = await dataApi.getBookingRules(anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Get booking rules error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to get booking rules' 
-    }
+    console.error('Get booking rules error:', (error as Error).message)
+    return fel(error, 'Failed to get booking rules')
   }
 }
 
 /**
  * Get all spaces
  */
-export async function getAllSpaces() {
+export async function getAllSpaces(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-    
-    const response = await directusServer.getSpaces(token)
-    
+    const anv = await inloggad()
+    const response = await dataApi.getSpaces(anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Get spaces error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to get spaces' 
-    }
+    console.error('Get spaces error:', (error as Error).message)
+    return fel(error, 'Failed to get spaces')
   }
 }
 
 /**
  * Get all food trucks
  */
-export async function getAllFoodTrucks() {
+export async function getAllFoodTrucks(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-    
-    const response = await directusServer.getFoodTrucks(token)
-    
+    const anv = await inloggad()
+    const response = await dataApi.getFoodTrucks(anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Get food trucks error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to get food trucks' 
-    }
+    console.error('Get food trucks error:', (error as Error).message)
+    return fel(error, 'Failed to get food trucks')
   }
 }
 
 /**
  * Get spaces with bookings for a date range
  */
-export async function getSpacesWithBookings(startDate: string, endDate: string) {
+export async function getSpacesWithBookings(startDate: string, endDate: string): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-    
-    const response = await directusServer.getSpacesWithBookings(startDate, endDate, token)
-    
+    const anv = await inloggad()
+    const response = await dataApi.getSpacesWithBookings(startDate, endDate, anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Get spaces with bookings error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to get spaces with bookings' 
-    }
+    console.error('Get spaces with bookings error:', (error as Error).message)
+    return fel(error, 'Failed to get spaces with bookings')
   }
 }
 
 /**
  * Get all bookings for a date range
  */
-export async function getBookingsForDateRange(startDate: string, endDate: string) {
+export async function getBookingsForDateRange(startDate: string, endDate: string): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-    
-    const response = await directusServer.getBookingsForDateRange(startDate, endDate, token)
-    
-    // Tag the request for date-specific revalidation
+    const anv = await inloggad()
+    const response = await dataApi.getBookingsForDateRange(startDate, endDate, anv)
     const startDateFormat = new Date(startDate).toISOString().split('T')[0]
     const endDateFormat = new Date(endDate).toISOString().split('T')[0]
     revalidateTag(`bookings-range-${startDateFormat}-${endDateFormat}`)
     revalidateTag('bookings')
-    
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Get bookings error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get bookings'
-    }
+    console.error('Get bookings error:', (error as Error).message)
+    return fel(error, 'Failed to get bookings')
   }
 }
 
 /**
  * Get blocked dates for spaces (for any authenticated user)
  */
-export async function getSpaceBlockedDates() {
+export async function getSpaceBlockedDates(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.getSpaceBlockedDates(token)
-
+    const anv = await inloggad()
+    const response = await dataApi.getSpaceBlockedDates(anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Get blocked dates error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get blocked dates'
-    }
+    console.error('Get blocked dates error:', (error as Error).message)
+    return fel(error, 'Failed to get blocked dates')
   }
 }
 
 /**
- * Create a new booking
+ * Create a new booking. F16: bara för den egna vagnen. Efter en lyckad bokning skickas bekräftelsen (lib/bokningsmejl.ts),
+ * utan att bokningen väntar på den eller kan stoppas av den.
  */
 export async function createBooking(bookingData: {
   foodtruck: string;
   space: string;
   start: string;
   end: string;
-}) {
+}): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-    
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-    
-    // First check if the user has reached their maximum bookings
-    const rulesResult = await getBookingRules()
-    if (!rulesResult.success) {
+    const anv = await inloggad()
+
+    const rules = (await dataApi.getBookingRules(anv)).data
+    if (!rules) {
       return { success: false, error: 'Failed to check booking rules' }
     }
-    
-    const rules = rulesResult.data
-    
-    // Get the user's food truck
-    const foodTruckResult = await getUserFoodTruck()
-    if (!foodTruckResult.success || !foodTruckResult.data) {
+
+    // F16: vagnen i bokningen ska vara användarens egen. Annars 403, och inget skrivs.
+    const foodTruck = await egenVagn(anv)
+    if (!foodTruck) {
       return { success: false, error: 'Failed to get food truck information' }
     }
-    
-    const foodTruck = foodTruckResult.data
-    
-    // Get current bookings for this food truck
-    const now = new Date()
-    const bookingsResult = await getFoodTruckBookings(foodTruck.id)
-    
-    if (!bookingsResult.success) {
-      return { success: false, error: 'Failed to check current bookings' }
+    if (!sammaId(foodTruck.id, bookingData?.foodtruck)) {
+      return { success: false, error: 'Du kan bara boka för din egen foodtruck', status: 403 }
     }
-    
-    // Filter to future bookings only
-    const futureBookings = (bookingsResult.data || []).filter((booking: any) => {
-      return new Date(booking.start) > now
-    })
-    
-    // Extract booking time from the incoming booking
+    // Bara de fyra fälten går vidare, med den egna vagnens id.
+    bookingData = { foodtruck: String(foodTruck.id), space: String(bookingData.space), start: String(bookingData.start), end: String(bookingData.end) }
+
+    const now = new Date()
+    const bookingsResult = await dataApi.getFoodTruckBookings(String(foodTruck.id), anv)
+    const futureBookings = (bookingsResult.data || []).filter((booking: any) => new Date(booking.start) > now)
+
     const bookingStart = new Date(bookingData.start)
-    
-    // Check if this is a last-minute booking (within the configured hours)
     const hoursUntilBooking = (bookingStart.getTime() - now.getTime()) / (1000 * 60 * 60)
     const isLastMinuteBooking = hoursUntilBooking <= rules.last_minute_booking_hours
-    
-    console.log("Booking check:", {
-      now: now.toISOString(),
-      bookingStart: bookingStart.toISOString(),
-      hoursUntilBooking,
-      lastMinuteThreshold: rules.last_minute_booking_hours,
-      isLastMinuteBooking,
-      futureBookingsCount: futureBookings.length,
-      maxBookings: rules.maximum_future_bookings
-    })
-    
+
     // Only apply the maximum booking limit if this is NOT a last-minute booking
     if (futureBookings.length >= rules.maximum_future_bookings && !isLastMinuteBooking) {
-      return { 
-        success: false, 
-        error: `You already have ${rules.maximum_future_bookings} future bookings, which is the maximum allowed. You can still make last-minute bookings (within ${rules.last_minute_booking_hours} hours of the start time).` 
+      return {
+        success: false,
+        error: `You already have ${rules.maximum_future_bookings} future bookings, which is the maximum allowed. You can still make last-minute bookings (within ${rules.last_minute_booking_hours} hours of the start time).`
       }
     }
-    
+
     // Check that booking is not too far in the future
     const bookingStartDate = new Date(bookingData.start)
     const maxAllowedDate = new Date()
     maxAllowedDate.setDate(maxAllowedDate.getDate() + rules.maximum_days_ahead)
-
     if (bookingStartDate > maxAllowedDate) {
       return {
         success: false,
@@ -501,14 +276,13 @@ export async function createBooking(bookingData: {
       bookingData = { ...bookingData, end: bookingEndDate.toISOString() }
     }
 
-    // Check if the space is blocked for this date
     const bookingDate = bookingData.start.split('T')[0] // Extract YYYY-MM-DD
 
     // Enforce the space's seasonal booking window (bookable_from / bookable_to).
     // Either bound may be null = open-ended. Compared as plain yyyy-MM-dd strings.
+    let space: any = null
     try {
-      const spaceResult = await directusServer.getSpace(bookingData.space, token)
-      const space = spaceResult.data
+      space = (await dataApi.getSpace(bookingData.space, anv)).data
       const from: string | null = space?.bookable_from ? String(space.bookable_from).slice(0, 10) : null
       const to: string | null = space?.bookable_to ? String(space.bookable_to).slice(0, 10) : null
       if ((from && bookingDate < from) || (to && bookingDate > to)) {
@@ -520,326 +294,162 @@ export async function createBooking(bookingData: {
         }
       }
     } catch (e) {
-      console.error('Seasonal window check failed (allowing booking):', e)
+      console.error('Seasonal window check failed (allowing booking):', (e as Error).message)
     }
 
-    const bookingHour = bookingStartDate.getHours()
     // Morning slot is 06:00-15:00, Evening slot is 16:00-03:00 (lib/booking-rules.ts)
-    const timeSlot = slotTypeFromHour(bookingHour)
-
-    console.log("=== Checking if space is blocked ===")
-    console.log("Space:", bookingData.space, "Date:", bookingDate, "Time slot:", timeSlot, "Hour:", bookingHour)
-
-    const blockedCheck = await directusServer.isSpaceBlocked(
-      bookingData.space,
-      bookingDate,
-      timeSlot,
-      token
-    )
-
-    console.log("=== Blocked check result:", JSON.stringify(blockedCheck))
-
+    const timeSlot = slotTypeFromHour(bookingStartDate.getHours())
+    const blockedCheck = await dataApi.isSpaceBlocked(bookingData.space, bookingDate, timeSlot, anv)
     if (blockedCheck.blocked) {
-      const errorMessage = blockedCheck.reason
-        ? `Denna plats är spärrad: ${blockedCheck.reason}`
-        : 'Denna plats är spärrad för det valda datumet'
-      console.log("=== RETURNING ERROR:", errorMessage)
       return {
         success: false,
-        error: errorMessage
+        error: blockedCheck.reason
+          ? `Denna plats är spärrad: ${blockedCheck.reason}`
+          : 'Denna plats är spärrad för det valda datumet'
       }
     }
 
     // Check for overlapping bookings on the same space and time slot
-    const overlapCheck = await directusServer.checkOverlappingBookings(
-      bookingData.space,
-      bookingData.start,
-      bookingData.end,
-      token
-    )
-
+    const overlapCheck = await dataApi.checkOverlappingBookings(bookingData.space, bookingData.start, bookingData.end, anv)
     if (overlapCheck.data && overlapCheck.data.length > 0) {
-      const existingBooking = overlapCheck.data[0]
-      const bookedBy = existingBooking.foodtruck?.name || 'en annan foodtruck'
+      const bookedBy = overlapCheck.data[0].foodtruck?.name || 'en annan foodtruck'
       return {
         success: false,
         error: `Denna plats är redan bokad av ${bookedBy} för den valda tiden`
       }
     }
 
-    // Create the booking
-    const response = await directusServer.createBooking(bookingData, token)
-    
-    // Revalidate booking data
+    const response = await dataApi.createBooking(bookingData, anv)
+
+    // Bekräftelsen: kastar aldrig, och bokningen väntar inte på SMTP. Ett fel blir en LARM-rad på stderr.
+    const skapad = response.data ?? {}
+    void skickaBokningsbekraftelse(anv, {
+      id: skapad.id ?? '',
+      foodtruck: foodTruck.name ?? '',
+      plats: { id: bookingData.space, name: space?.name ?? '', description: space?.description ?? null },
+      start: skapad.start ?? bookingData.start,
+      end: skapad.end ?? bookingData.end,
+    })
+
     revalidateTag('bookings')
     revalidatePath('/booking')
     revalidatePath('/')
-    
+
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Create booking error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to create booking' 
-    }
+    console.error('Create booking error:', (error as Error).message)
+    return fel(error, 'Failed to create booking')
   }
 }
 
 /**
- * Refresh access token
+ * Cancel a booking. F46: bara en bokning på den egna vagnen. Bokningen läses först och loggas efteråt av den som
+ * avbokar (lib/public-data.ts), så att /idag kan visa "var bokad här, togs bort …".
  */
-export async function refreshToken() {
+export async function cancelBooking(bookingId: string): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const refreshToken = cookieStore.get('refresh_token')?.value
-    
-    if (!refreshToken) {
-      return { success: false, error: 'No refresh token' }
-    }
-    
-    const response = await directusServer.refreshToken(refreshToken)
-    
-    // Update access token in a cookie
-    cookieStore.set('access_token', response.data.access_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 60 * 60, // 1 hour
-    })
-    
-    cookieStore.set('refresh_token', response.data.refresh_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 60 * 60, // 1 hour
-    })
-    
-    // Tokens stay in the httpOnly cookies; never hand them to the browser
-    return { success: true }
-  } catch (error) {
-    console.error('Token refresh error:', error)
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : 'Failed to refresh token' 
-    }
-  }
-}
+    const anv = await inloggad()
 
-/**
- * Logout user
- */
-export async function logout() {
-  const cookieStore = await cookies()
-  
-  // Clear cookies
-  cookieStore.delete('access_token')
-  cookieStore.delete('refresh_token')
-  
-  return { success: true }
-}
-
-/**
- * Cancel a booking
- */
-export async function cancelBooking(bookingId: string) {
-  try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    // First verify that the booking belongs to the current user
-    const userResult = await getUserFoodTruck()
-    if (!userResult.success || !userResult.data) {
+    const vagn = await egenVagn(anv)
+    if (!vagn) {
       return { success: false, error: 'Unable to verify ownership of this booking' }
     }
+    const snapshot = (await dataApi.getBookingSnapshot(bookingId, anv)).data as BookingSnapshot | undefined
+    if (!snapshot || !sammaId(snapshot.foodtruck?.id, vagn.id)) {
+      return { success: false, error: 'Du kan bara avboka din egen foodtrucks bokningar', status: 403 }
+    }
 
-    const userFoodTruck = userResult.data
+    await dataApi.deleteBooking(String(snapshot.id), anv)
+    await logCancellation(snapshot, anv)
 
-    // Delete the booking. It is read first and logged afterwards (lib/public-data.ts),
-    // so the public control page can show "was booked here, cancelled at …".
-    const snapshot = await snapshotBooking(bookingId)
-    await directusServer.deleteBooking(bookingId, token)
-    await logCancellation(snapshot)
-
-    // Revalidate booking data
     revalidateTag('bookings')
     revalidatePath('/booking')
     revalidatePath('/')
 
     return { success: true }
   } catch (error) {
-    console.error('Cancel booking error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to cancel booking'
-    }
+    console.error('Cancel booking error:', (error as Error).message)
+    return fel(error, 'Failed to cancel booking')
   }
 }
 
 // ============================================
-// Admin functions (Head of Foodtruck)
+// Admin functions (Head of Foodtruck). Varje åtgärd börjar med kravAdmin() (F45).
 // ============================================
-
-/**
- * Get current user with role - checks if user has admin access
- */
-export async function getCurrentUserWithRole() {
-  try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.getCurrentUserWithRole(token)
-    const isAdmin = await hasAdminAccess(token, response.data.role?.name)
-
-    return {
-      success: true,
-      data: {
-        ...response.data,
-        isAdmin
-      }
-    }
-  } catch (error) {
-    console.error('Get user with role error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get user data'
-    }
-  }
-}
 
 /**
  * Get all food trucks with users (admin only)
  */
-export async function adminGetAllFoodTrucks() {
+export async function adminGetAllFoodTrucks(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.getAllFoodTrucksWithUsers(token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.getAllFoodTrucksWithUsers(anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin get food trucks error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get food trucks'
-    }
+    console.error('Admin get food trucks error:', (error as Error).message)
+    return fel(error, 'Failed to get food trucks')
   }
 }
 
 /**
  * Toggle food truck active status (admin only)
  */
-export async function adminSetFoodTruckActive(id: string, active: boolean) {
+export async function adminSetFoodTruckActive(id: string, active: boolean): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.setFoodTruckActive(id, active, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.setFoodTruckActive(id, active, anv)
     revalidatePath('/admin')
     revalidateTag('foodtrucks')
-
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin set food truck active error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update food truck'
-    }
+    console.error('Admin set food truck active error:', (error as Error).message)
+    return fel(error, 'Failed to update food truck')
   }
 }
 
 /**
- * Delete a food truck (admin only)
- * Optionally also deletes the associated user (only if they have Foodtrucker role)
+ * Delete a food truck (admin only). Optionally also removes the Foodtrucker role from its account (the account in konto
+ * is never deleted).
  */
-export async function adminDeleteFoodTruck(id: string, deleteUser: boolean = false, userId?: string) {
+export async function adminDeleteFoodTruck(id: string, deleteUser: boolean = false, userId?: string): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
+    const anv = await kravAdmin()
+    await dataApi.deleteFoodTruck(id, anv)
 
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    // First delete the food truck
-    await directusServer.deleteFoodTruck(id, token)
-
-    // Then delete the user if requested
     if (deleteUser && userId) {
       try {
-        await directusServer.deleteFoodTruckUser(userId, token)
+        await dataApi.deleteFoodTruckUser(userId, anv)
       } catch (userError) {
-        console.error('Failed to delete user:', userError)
-        // Food truck is already deleted, so we return partial success
+        console.error('Failed to remove the foodtrucker role:', (userError as Error).message)
         return {
           success: true,
-          warning: 'Foodtruck borttagen, men kunde inte ta bort användaren'
+          warning: 'Foodtruck borttagen, men kunde inte ta bort användarens roll'
         }
       }
     }
 
     revalidatePath('/admin')
     revalidateTag('foodtrucks')
-
     return { success: true }
   } catch (error) {
-    console.error('Admin delete food truck error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete food truck'
-    }
+    console.error('Admin delete food truck error:', (error as Error).message)
+    return fel(error, 'Failed to delete food truck')
   }
 }
 
 /**
  * Update a food truck (admin only)
  */
-export async function adminUpdateFoodTruck(id: string, data: { name?: string; description?: string }) {
+export async function adminUpdateFoodTruck(id: string, data: { name?: string; description?: string }): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    // Verify admin access
-    const userResult = await directusServer.getCurrentUserWithRole(token)
-    if (!(await hasAdminAccess(token, userResult.data.role?.name))) {
-      return { success: false, error: 'Unauthorized' }
-    }
-
-    const response = await directusServer.updateFoodTruck(id, data, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.updateFoodTruck(id, data, anv)
     revalidatePath('/admin')
     revalidateTag('foodtrucks')
-
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin update food truck error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update food truck'
-    }
+    console.error('Admin update food truck error:', (error as Error).message)
+    return fel(error, 'Failed to update food truck')
   }
 }
 
@@ -858,124 +468,70 @@ type SpaceData = {
  * Update a space (admin only): name, description, location (GeoJSON Point),
  * time_slots, and the seasonal window. Pass `null` to clear a nullable field.
  */
-export async function adminUpdateSpace(id: string, data: SpaceData) {
+export async function adminUpdateSpace(id: string, data: SpaceData): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    // Verify admin access
-    const userResult = await directusServer.getCurrentUserWithRole(token)
-    if (!(await hasAdminAccess(token, userResult.data.role?.name))) {
-      return { success: false, error: 'Unauthorized' }
-    }
-
-    const response = await directusServer.updateSpace(id, data, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.updateSpace(id, data, anv)
     revalidatePath('/admin')
     revalidatePath('/booking')
     revalidateTag('bookings')
-
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin update space error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update space'
-    }
+    console.error('Admin update space error:', (error as Error).message)
+    return fel(error, 'Failed to update space')
   }
 }
 
 /**
  * Create a space (admin only).
  */
-export async function adminCreateSpace(data: SpaceData) {
+export async function adminCreateSpace(data: SpaceData): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const userResult = await directusServer.getCurrentUserWithRole(token)
-    if (!(await hasAdminAccess(token, userResult.data.role?.name))) {
-      return { success: false, error: 'Unauthorized' }
-    }
-
-    const response = await directusServer.createSpace(data, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.createSpace(data, anv)
     revalidatePath('/admin')
     revalidatePath('/booking')
     revalidateTag('bookings')
-
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin create space error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create space'
-    }
+    console.error('Admin create space error:', (error as Error).message)
+    return fel(error, 'Failed to create space')
   }
 }
 
 /**
- * Delete a space (admin only). Fails if bookings still reference it.
+ * Delete a space (admin only). F15: a space with bookings is not deleted (409), past bookings included.
  */
-export async function adminDeleteSpace(id: string) {
+export async function adminDeleteSpace(id: string): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
+    const anv = await kravAdmin()
+    // Alla bokningar på platsen, med den form överlappskontrollen redan använder (ingen ny frågeform).
+    const bokningar = await dataApi.checkOverlappingBookings(id, '2000-01-01T00:00:00', '2100-01-01T00:00:00', anv)
+    if (bokningar.data && bokningar.data.length > 0) {
+      return { success: false, error: 'Platsen har bokningar och kan inte tas bort', status: 409 }
     }
-
-    const userResult = await directusServer.getCurrentUserWithRole(token)
-    if (!(await hasAdminAccess(token, userResult.data.role?.name))) {
-      return { success: false, error: 'Unauthorized' }
-    }
-
-    await directusServer.deleteSpace(id, token)
-
+    await dataApi.deleteSpace(id, anv)
     revalidatePath('/admin')
     revalidatePath('/booking')
     revalidateTag('bookings')
-
     return { success: true }
   } catch (error) {
-    console.error('Admin delete space error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete space'
-    }
+    console.error('Admin delete space error:', (error as Error).message)
+    return fel(error, 'Failed to delete space')
   }
 }
 
 /**
  * Get blocked dates for spaces (admin only)
  */
-export async function adminGetSpaceBlockedDates() {
+export async function adminGetSpaceBlockedDates(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.getSpaceBlockedDates(token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.getSpaceBlockedDates(anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin get blocked dates error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get blocked dates'
-    }
+    console.error('Admin get blocked dates error:', (error as Error).message)
+    return fel(error, 'Failed to get blocked dates')
   }
 }
 
@@ -987,54 +543,32 @@ export async function adminCreateSpaceBlockedDate(data: {
   date: string;
   time_slot: "morning" | "evening" | "all_day";
   reason?: string;
-}) {
+}): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.createSpaceBlockedDate(data, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.createSpaceBlockedDate(data, anv)
     revalidatePath('/admin')
     revalidateTag('blocked-dates')
-
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin create blocked date error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create blocked date'
-    }
+    console.error('Admin create blocked date error:', (error as Error).message)
+    return fel(error, 'Failed to create blocked date')
   }
 }
 
 /**
  * Delete a blocked date (admin only)
  */
-export async function adminDeleteSpaceBlockedDate(id: string) {
+export async function adminDeleteSpaceBlockedDate(id: string): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    await directusServer.deleteSpaceBlockedDate(id, token)
-
+    const anv = await kravAdmin()
+    await dataApi.deleteSpaceBlockedDate(id, anv)
     revalidatePath('/admin')
     revalidateTag('blocked-dates')
-
     return { success: true }
   } catch (error) {
-    console.error('Admin delete blocked date error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete blocked date'
-    }
+    console.error('Admin delete blocked date error:', (error as Error).message)
+    return fel(error, 'Failed to delete blocked date')
   }
 }
 
@@ -1046,86 +580,52 @@ export async function adminUpdateBookingRules(data: {
   maximum_days_ahead?: number;
   last_minute_booking_hours?: number;
   guidelines_url?: string;
-}) {
+}): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    // Verify admin access
-    const userResult = await directusServer.getCurrentUserWithRole(token)
-    if (!(await hasAdminAccess(token, userResult.data.role?.name))) {
-      return { success: false, error: 'Unauthorized' }
-    }
-
-    const response = await directusServer.updateBookingRules(data, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.updateBookingRules(data, anv)
     revalidatePath('/admin')
     revalidateTag('booking-rules')
-
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin update booking rules error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update booking rules'
-    }
+    console.error('Admin update booking rules error:', (error as Error).message)
+    return fel(error, 'Failed to update booking rules')
   }
 }
 
 /**
- * Get users without a food truck (for assigning to new food trucks)
+ * Get foodtruckers without a food truck (for assigning to new food trucks). Admin only.
  */
-export async function adminGetUsersWithoutFoodTruck() {
+export async function adminGetUsersWithoutFoodTruck(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.getUsersWithoutFoodTruck(token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.getUsersWithoutFoodTruck(anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin get users without food truck error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get users'
-    }
+    console.error('Admin get users without food truck error:', (error as Error).message)
+    return fel(error, 'Failed to get users')
   }
 }
 
 /**
- * Create a new food truck user (admin only)
+ * Create a foodtrucker account (admin only), through data-api and konto P3. No password and no mail: the foodtrucker
+ * logs in with a code from konto.
  */
 export async function adminCreateFoodTruckUser(data: {
   email: string;
-  password: string;
   first_name: string;
   last_name: string;
-}) {
+}): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.createFoodTruckUser(data, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.createFoodTruckUser(
+      { email: String(data?.email ?? '').trim().toLowerCase(), first_name: String(data?.first_name ?? ''), last_name: String(data?.last_name ?? '') },
+      anv,
+    )
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin create food truck user error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create user'
-    }
+    console.error('Admin create food truck user error:', (error as Error).message)
+    return fel(error, 'Failed to create user')
   }
 }
 
@@ -1136,27 +636,16 @@ export async function adminCreateFoodTruck(data: {
   name: string;
   description?: string;
   user: string;
-}) {
+}): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.createFoodTruck(data, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.createFoodTruck(data, anv)
     revalidatePath('/admin')
     revalidateTag('foodtrucks')
-
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin create food truck error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create food truck'
-    }
+    console.error('Admin create food truck error:', (error as Error).message)
+    return fel(error, 'Failed to create food truck')
   }
 }
 
@@ -1167,48 +656,28 @@ export async function adminCreateFoodTruck(data: {
 /**
  * Get all published documents (for regular users)
  */
-export async function getDocuments() {
+export async function getDocuments(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.getDocuments(token)
-
+    const anv = await inloggad()
+    const response = await dataApi.getDocuments(anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Get documents error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get documents'
-    }
+    console.error('Get documents error:', (error as Error).message)
+    return fel(error, 'Failed to get documents')
   }
 }
 
 /**
  * Get all documents for admin (including drafts)
  */
-export async function adminGetDocuments() {
+export async function adminGetDocuments(): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.getDocumentsAdmin(token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.getDocumentsAdmin(anv)
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin get documents error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to get documents'
-    }
+    console.error('Admin get documents error:', (error as Error).message)
+    return fel(error, 'Failed to get documents')
   }
 }
 
@@ -1221,28 +690,17 @@ export async function adminCreateDocument(data: {
   link_type: 'url' | 'file';
   url?: string;
   file?: string;
-}) {
+}): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.createDocument(data, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.createDocument(data, anv)
     revalidatePath('/admin')
     revalidatePath('/lankar')
     revalidateTag('documents')
-
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin create document error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to create document'
-    }
+    console.error('Admin create document error:', (error as Error).message)
+    return fel(error, 'Failed to create document')
   }
 }
 
@@ -1257,55 +715,33 @@ export async function adminUpdateDocument(id: string, data: {
   file?: string;
   status?: string;
   sort?: number;
-}) {
+}): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    const response = await directusServer.updateDocument(id, data, token)
-
+    const anv = await kravAdmin()
+    const response = await dataApi.updateDocument(id, data, anv)
     revalidatePath('/admin')
     revalidatePath('/lankar')
     revalidateTag('documents')
-
     return { success: true, data: response.data }
   } catch (error) {
-    console.error('Admin update document error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to update document'
-    }
+    console.error('Admin update document error:', (error as Error).message)
+    return fel(error, 'Failed to update document')
   }
 }
 
 /**
  * Delete a document (admin only)
  */
-export async function adminDeleteDocument(id: string) {
+export async function adminDeleteDocument(id: string): Promise<Svar> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('access_token')?.value
-
-    if (!token) {
-      return { success: false, error: 'Not authenticated' }
-    }
-
-    await directusServer.deleteDocument(id, token)
-
+    const anv = await kravAdmin()
+    await dataApi.deleteDocument(id, anv)
     revalidatePath('/admin')
     revalidatePath('/lankar')
     revalidateTag('documents')
-
     return { success: true }
   } catch (error) {
-    console.error('Admin delete document error:', error)
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete document'
-    }
+    console.error('Admin delete document error:', (error as Error).message)
+    return fel(error, 'Failed to delete document')
   }
 }

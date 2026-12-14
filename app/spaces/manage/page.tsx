@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import { ProtectedRoute } from "@/components/protected-route"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { CustomSidebarTrigger } from "@/components/custom-sidebar-trigger"
@@ -13,7 +12,7 @@ import { Menu } from "lucide-react"
 export default function SpacesPage() {
   
   return (
-    <ProtectedRoute>
+    <>
       <SidebarProvider>
         <div className="flex h-screen">
           <AppSidebar />
@@ -35,6 +34,6 @@ export default function SpacesPage() {
         </div>
         <Toaster />
       </SidebarProvider>
-    </ProtectedRoute>
+    </>
   )
 }

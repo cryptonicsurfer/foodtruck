@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 import Image from "next/image"
 import { useRouter, usePathname } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
-import { Soup, Home, User, KeyRound, LogOut, Calendar, MapPin, List, Menu, Shield, FileText } from "lucide-react"
+import { Soup, Home, User, LogOut, Calendar, MapPin, List, Menu, Shield, FileText } from "lucide-react"
 
 // Sidebar component doesn't need props but might in the future
 
@@ -133,18 +133,6 @@ export function AppSidebar() {
               <FileText size={16} className={state === "expanded" ? "mr-2" : ""} />
               {state === "expanded" && "Länkar"}
             </Button>
-            <Button
-              variant={isActive("/login") ? "default" : "ghost"}
-              className={cn(
-                "w-full",
-                state === "expanded" ? "justify-start" : "justify-center",
-                isActive("/login") && "bg-primary text-primary-foreground hover:bg-primary/90"
-              )}
-              onClick={() => router.push("/login")}
-            >
-              <User size={16} className={state === "expanded" ? "mr-2" : ""} />
-              {state === "expanded" && "Profile"}
-            </Button>
           </div>
         </SidebarGroup>
         {isAdmin && (
@@ -169,18 +157,6 @@ export function AppSidebar() {
         <SidebarGroup>
           {state === "expanded" && <h3 className="text-sm font-medium mb-2 text-muted-foreground">Account</h3>}
           <div className="space-y-1">
-            <Button
-              variant={isActive("/auth/password-request") ? "default" : "ghost"}
-              className={cn(
-                "w-full",
-                state === "expanded" ? "justify-start" : "justify-center",
-                isActive("/auth/password-request") && "bg-primary text-primary-foreground hover:bg-primary/90"
-              )}
-              onClick={() => router.push("/auth/password-request")}
-            >
-              <KeyRound size={16} className={state === "expanded" ? "mr-2" : ""} />
-              {state === "expanded" && "Change Password"}
-            </Button>
             <Button
               variant="ghost"
               className={cn(

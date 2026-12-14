@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { ProtectedRoute } from "@/components/protected-route"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { CustomSidebarTrigger } from "@/components/custom-sidebar-trigger"
@@ -11,11 +10,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import { Soup, MapPin, Clock, Search, Calendar, ArrowRight, Menu } from "lucide-react"
-import { useAuth } from "@/lib/auth-context"
 import { getAllSpaces } from "@/app/actions"
 
 export default function SpacesListPage() {
-  const { user, logout } = useAuth()
   const router = useRouter()
   const [spaces, setSpaces] = useState<any[]>([])
   const [filteredSpaces, setFilteredSpaces] = useState<any[]>([])
@@ -84,7 +81,7 @@ export default function SpacesListPage() {
   }, [])
 
   return (
-    <ProtectedRoute>
+    <>
       <SidebarProvider>
         <div className="flex h-screen w-full">
           <AppSidebar />
@@ -123,11 +120,11 @@ export default function SpacesListPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        logout();
-                        router.push("/login");
+                        // the konto session decides: a reload goes to konto\'s login if it has ended
+                        window.location.reload();
                       }}
                     >
-                      Return to login
+                      Logga in igen
                     </Button>
                   )}
                 </div>
@@ -174,7 +171,7 @@ export default function SpacesListPage() {
                     <div className="h-64 bg-muted relative overflow-hidden">
                       {space.image ? (
                         <img 
-                          src={`${process.env.NEXT_PUBLIC_DIRECTUS_URL || 'https://cms.businessfalkenberg.se'}/assets/${space.image}`}
+                          src={`/assets/${space.image}`}
                           alt={space.name}
                           className="absolute inset-0 w-full h-full object-cover object-center"
                           onError={(e) => {
@@ -257,6 +254,6 @@ export default function SpacesListPage() {
           </div>
         </div>
       </SidebarProvider>
-    </ProtectedRoute>
+    </>
   )
 }

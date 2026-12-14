@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { format, addDays } from "date-fns"
-import { ProtectedRoute } from "@/components/protected-route"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { CustomSidebarTrigger } from "@/components/custom-sidebar-trigger"
@@ -14,7 +13,6 @@ import { Calendar as CalendarComponent } from "@/components/ui/calendar"
 import { Soup, MapPin, Clock, Calendar as CalendarIcon, ChevronLeft, ListChecks, Menu, Home, User, List, Check, X, AlertCircle, CircleCheck } from "lucide-react"
 import { BookingConfirmationModal } from "@/components/booking-confirmation-modal"
 import { useToast } from "@/components/ui/use-toast"
-import { useAuth } from "@/lib/auth-context"
 import { 
   getAllSpaces, 
   getUserFoodTruck, 
@@ -29,7 +27,6 @@ import SpacesMap from "@/components/spaces-map"
 
 export default function SpaceDetailsPage() {
   const params = useParams<{id: string}>()
-  const { user, logout } = useAuth()
   const router = useRouter()
   const { toast } = useToast()
   const [space, setSpace] = useState<any>(null)
@@ -544,7 +541,7 @@ export default function SpaceDetailsPage() {
   }, [date, space])
 
   return (
-    <ProtectedRoute>
+    <>
       <SidebarProvider>
         <div className="flex h-screen w-full">
           <AppSidebar />
@@ -604,11 +601,11 @@ export default function SpaceDetailsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        logout();
-                        router.push("/login");
+                        // the konto session decides: a reload goes to konto\'s login if it has ended
+                        window.location.reload();
                       }}
                     >
-                      Return to login
+                      Logga in igen
                     </Button>
                   )}
                 </div>
@@ -638,7 +635,7 @@ export default function SpaceDetailsPage() {
                         {space.image && (
                           <div className="mb-4 rounded-md overflow-hidden">
                             <img 
-                              src={`${process.env.NEXT_PUBLIC_DIRECTUS_URL || 'https://cms.businessfalkenberg.se'}/assets/${space.image}`}
+                              src={`/assets/${space.image}`}
                               alt={space.name}
                               className="w-full h-48 object-cover"
                               onError={(e) => {
@@ -870,6 +867,6 @@ export default function SpaceDetailsPage() {
           />
         </div>
       </SidebarProvider>
-    </ProtectedRoute>
+    </>
   )
 }
