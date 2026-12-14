@@ -21,6 +21,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false, nocache: true },
 }
 
+// Anonyma läsningar genom data-api (lib/public-data.ts). data-api:s tak per IP gäller inte appens anrop (bf-data-api
+// #30 M1), och appen har inget eget tak: se kommentaren vid req() i lib/public-data.ts.
 export default async function IdagPage({ searchParams }: { searchParams: Promise<{ d?: string }> }) {
   if (!publicScheduleEnabled()) notFound()
 

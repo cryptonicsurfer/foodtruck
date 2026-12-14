@@ -19,6 +19,10 @@ export function publicScheduleEnabled(): boolean {
   return process.env.PUBLIC_SCHEDULE_ENABLED === "1"
 }
 
+// Taket i data-api (60 anonyma anrop per minut och adress) gäller inte längre appens anrop: efter bf-data-api #30 M1
+// räknas bara anrop som kommer genom Caddy (TRUSTED_PROXY), och /idag frågar från appens nät. Ett /idag-besök kan
+// alltså inte stänga /idag för andra genom att bläddra mellan dagar. Därför finns inget tak här i appen, bara
+// cachen nedan. Ändras taket i data-api måste det här tänkas om (granskningen av foodtruck #24, Skriv upp 2).
 function req<T>(path: string): Promise<T> {
   return anonymt<T>(path, AbortSignal.timeout(8000))
 }

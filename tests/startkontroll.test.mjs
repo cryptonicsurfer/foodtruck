@@ -10,11 +10,11 @@ const OK = {
   DATA_API_APPNYCKEL: "da_foodtruck." + crypto.randomBytes(32).toString("base64url"),
   DATA_API_URL: "http://data-api-staging-konto:8080",
   APP_URL: "https://foodtruck-staging.businessfalkenberg.se",
+  FOODTRUCK_MEJL_TILLATNA: "test@example.org",
 }
 
-test("giltiga nycklar: inga fel", () => {
+test("giltiga nycklar och en mottagarlista på staging: inga fel", () => {
   assert.deepEqual(startfel(OK), [])
-  assert.deepEqual(startfel({ ...OK, FOODTRUCK_MEJL_TILLATNA: "test@example.org" }), [])
 })
 
 test("KONTO_APPNYCKEL: saknas, för kort, versaler", () => {
@@ -39,7 +39,7 @@ test("DATA_API_URL saknas eller är ingen http(s)-adress", () => {
 })
 
 test("FOODTRUCK_MEJL_TILLATNA i prod stoppar starten", () => {
-  const prod = { ...OK, APP_URL: "https://foodtruck.businessfalkenberg.se" }
+  const prod = { ...OK, APP_URL: "https://foodtruck.businessfalkenberg.se", FOODTRUCK_MEJL_TILLATNA: undefined }
   assert.ok(arProd(prod))
   assert.ok(arProd({ APP_URL: "https://foodtruck.businessfalkenberg.se/" }))
   assert.deepEqual(startfel(prod), [])
@@ -47,4 +47,40 @@ test("FOODTRUCK_MEJL_TILLATNA i prod stoppar starten", () => {
   assert.equal(fel.length, 1)
   assert.match(fel[0], /^FOODTRUCK_MEJL_TILLATNA/)
   assert.deepEqual(startfel({ ...prod, FOODTRUCK_MEJL_TILLATNA: "  " }), [])
+})
+
+test("utanför prod stoppar en saknad eller tom FOODTRUCK_MEJL_TILLATNA starten (granskningen av #24, B2)", () => {
+  for (const lista of [undefined, "", "   "]) {
+    for (const app of ["https://foodtruck-staging.businessfalkenberg.se", "http://localhost:3000", undefined, "inte en adress"]) {
+      const fel = startfel({ ...OK, APP_URL: app, FOODTRUCK_MEJL_TILLATNA: lista })
+      assert.equal(fel.length, 1, `${app} ${JSON.stringify(lista)}`)
+      assert.match(fel[0], /^FOODTRUCK_MEJL_TILLATNA saknas/)
+    }
+  }
+})
+
+test("arProd jämför värdnamnet ur APP_URL: schema, versaler, port och snedstreck spelar ingen roll (Skriv upp 3)", () => {
+  for (const u of [
+    "https://foodtruck.businessfalkenberg.se",
+    "https://foodtruck.businessfalkenberg.se/",
+    "https://foodtruck.businessfalkenberg.se//",
+    "http://foodtruck.businessfalkenberg.se",
+    "HTTPS://FOODTRUCK.BusinessFalkenberg.SE/",
+    "https://foodtruck.businessfalkenberg.se:443/idag",
+    "https://foodtruck.businessfalkenberg.se.",
+    "  https://foodtruck.businessfalkenberg.se  ",
+  ]) {
+    assert.ok(arProd({ APP_URL: u }), u)
+    assert.match(startfel({ ...OK, APP_URL: u })[0] ?? "", /^FOODTRUCK_MEJL_TILLATNA är satt i prod/, u)
+  }
+  for (const u of [
+    "https://foodtruck-staging.businessfalkenberg.se",
+    "https://foodtruck.businessfalkenberg.se.example.org",
+    "https://x.foodtruck.businessfalkenberg.se",
+    "http://localhost:3000",
+    "",
+    undefined,
+  ]) {
+    assert.ok(!arProd({ APP_URL: u }), String(u))
+  }
 })

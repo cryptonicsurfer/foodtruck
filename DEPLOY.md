@@ -45,12 +45,21 @@ Names are in `.env.example` (C2). Values never in git or in chat:
   `DATA_API_APPNYCKEL` (`da_foodtruck.…`, from data-api's key list)
 - `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_EHLO`
   (the same `send@` mailbox as konto)
-- `FOODTRUCK_MEJL_TILLATNA`: **staging only**. The app refuses to start with it set
-  and `APP_URL` = prod.
+- `FOODTRUCK_MEJL_TILLATNA`: **staging only, and required there**. The app refuses to
+  start with it set when `APP_URL` is prod, and without it when `APP_URL` is not prod.
 - `LLM_*`, `MISTRAL_API_KEY`, `ASSISTANT_ENABLED`, `PUBLIC_SCHEDULE_ENABLED`
 
 Gone with C2 (remove from an old `.env`): `DIRECTUS_URL`, `NEXT_PUBLIC_DIRECTUS_URL`,
-`ASSISTANT_DIRECTUS_TOKEN`, `PUBLIC_SCHEDULE_TOKEN`. `instrumentation.ts` stops the start
+`ASSISTANT_DIRECTUS_TOKEN`, `PUBLIC_SCHEDULE_TOKEN`.
+
+**Network:** `docker-compose.yml` joins the external network `foodtruck-data`, where data-api
+answers (`DATA_API_URL`). The network is created by data-api's prod compose (bf-data-api
+`specs/b3-prod.md`) and **must exist before P4**, or `docker compose up` fails. At start the
+app calls `DATA_API_URL/server/ping` and logs the result (a `LARM:` line if it can't reach
+data-api); it does not stop the start.
+
+**Mail allowlist:** outside prod (`APP_URL` is not prod's host) the app refuses to start
+without a non-empty `FOODTRUCK_MEJL_TILLATNA`. In prod it refuses to start with one. `instrumentation.ts` stops the start
 (exit 1, names only) if `KONTO_APPNYCKEL`, `DATA_API_APPNYCKEL` or `DATA_API_URL` is
 missing or malformed.
 

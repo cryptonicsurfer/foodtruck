@@ -59,7 +59,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Local dev** has no konto in front: every page is 401. Test with `pnpm test` (signed headers in `tests/hjalp.mjs`),
   or against staging.
 - `instrumentation.ts` (`lib/startkontroll.ts`) refuses to start without a valid `KONTO_APPNYCKEL` (64 hex),
-  `DATA_API_APPNYCKEL` (`da_foodtruck.<43>`) and `DATA_API_URL`, and with `FOODTRUCK_MEJL_TILLATNA` set in prod.
+  `DATA_API_APPNYCKEL` (`da_foodtruck.<43>`) and `DATA_API_URL`, with `FOODTRUCK_MEJL_TILLATNA` set in prod, and
+  without it outside prod (prod = APP_URL's host). It then pings `DATA_API_URL/server/ping` and logs the result
+  (never stops the start). Prod's compose joins the external network `foodtruck-data` (created by data-api).
 - **Booking is owner-only** (F16): `createBooking` refuses a booking for any truck but the caller's own (403), and
   sends only `foodtruck/space/start/end`. `/booking` only works for a user with a linked `foodtruck` (Foodtrucker).
   Head of Foodtruck has **no** foodtruck — the page shows an amber "ingen foodtruck kopplad" banner. `updateFoodTruck`

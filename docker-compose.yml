@@ -20,6 +20,11 @@ services:
     # valid keys. APP_URL is also inlined at build time (see args above).
     env_file:
       - .env
+    # data-api nås på nätet foodtruck-data (B3-5). Nätet skapas av data-api:s prod-compose (bf-data-api
+    # specs/b3-prod.md) och måste finnas före P4, annars startar inte containern.
+    networks:
+      - default
+      - foodtruck-data
     restart: unless-stopped
     healthcheck:
       # Without konto's signature every page answers 401 (middleware.ts) — treat <500 as healthy.
@@ -28,3 +33,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+
+networks:
+  foodtruck-data:
+    external: true
