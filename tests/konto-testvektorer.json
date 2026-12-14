@@ -1,0 +1,822 @@
+{
+ "nyckel": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+ "vektorer": [
+  {
+   "namn": "giltig",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": {
+    "id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "email": "asa.provsson@example.com",
+    "name": "Åsa Provsson",
+    "role": "CRM användare",
+    "org": 1,
+    "typ": "kommun"
+   }
+  },
+  {
+   "namn": "giltig, frågesträngen tas bort",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "obcWFVSOb90RhawUEcgCBkH6-p7s7fdG1AUV4KRuGbU"
+   },
+   "metod": "POST",
+   "vag": "/api/x?a=1&b=2",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": {
+    "id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "email": "asa.provsson@example.com",
+    "name": "Åsa Provsson",
+    "role": "CRM användare",
+    "org": 1,
+    "typ": "kommun"
+   }
+  },
+  {
+   "namn": "giltig, metoden i gemener",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "obcWFVSOb90RhawUEcgCBkH6-p7s7fdG1AUV4KRuGbU"
+   },
+   "metod": "post",
+   "vag": "/api/x",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": {
+    "id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "email": "asa.provsson@example.com",
+    "name": "Åsa Provsson",
+    "role": "CRM användare",
+    "org": 1,
+    "typ": "kommun"
+   }
+  },
+  {
+   "namn": "giltig, väg med %-kodning (test 10b)",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "Qen_ZodK2xHXtzP6RR0ttJFGlosCbxAMwl1-teDCrNI"
+   },
+   "metod": "GET",
+   "vag": "/om/%C3%A5r",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": {
+    "id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "email": "asa.provsson@example.com",
+    "name": "Åsa Provsson",
+    "role": "CRM användare",
+    "org": 1,
+    "typ": "kommun"
+   }
+  },
+  {
+   "namn": "avkodad väg: fel signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "Qen_ZodK2xHXtzP6RR0ttJFGlosCbxAMwl1-teDCrNI"
+   },
+   "metod": "GET",
+   "vag": "/om/år",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "utan org och namn",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "",
+    "X-User-Role": "Foodtrucker",
+    "X-User-Typ": "extern",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "b1kKzt3f8PIN_q09PQv34PvmnH12PTnUmbenZLhlRXY"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": {
+    "id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "email": "asa.provsson@example.com",
+    "name": "",
+    "role": "Foodtrucker",
+    "org": null,
+    "typ": "extern"
+   }
+  },
+  {
+   "namn": "59 s gammal",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1764999941",
+    "X-Konto-Sig": "ENtZhOi12KxmMzV_7_0byJn5wJdPBJxjDSYcrUzngb8"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": {
+    "id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "email": "asa.provsson@example.com",
+    "name": "Åsa Provsson",
+    "role": "CRM användare",
+    "org": 1,
+    "typ": "kommun"
+   }
+  },
+  {
+   "namn": "61 s gammal",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1764999939",
+    "X-Konto-Sig": "Yfb2BNlzf2Wr_dCL4SUJdyP01kNada6aOrH21AH4hwc"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "61 s i framtiden",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000061",
+    "X-Konto-Sig": "LiA62y2jBEkg8XgufQBejYaS_ICJTCn6PtGKl5g8-bY"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "fel app",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "KVeJrnBGHuxAnxBBn_sc-IT4G-yL7iTh_ygID720T44"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "fel metod",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "ZTvhVcRqE6Bq47Blk4PAqW7oGRPftDyd2S7nIddRYCA"
+   },
+   "metod": "POST",
+   "vag": "/x",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "fel väg",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "ZTvhVcRqE6Bq47Blk4PAqW7oGRPftDyd2S7nIddRYCA"
+   },
+   "metod": "GET",
+   "vag": "/y",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "fel nyckel",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "kF9F9oS1B6NfZZfVc3C2BuXJRNuK5yTzzrydbO39fPc"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "ändrad roll",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "Administrator",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "ändrad e-post",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "chef@falkenberg.se",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "utan signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "tom signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": ""
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "bara understreck",
+   "rubriker": {
+    "X_User_Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X_User_Email": "asa.provsson@example.com",
+    "X_User_Name": "%C3%85sa%20Provsson",
+    "X_User_Role": "CRM%20anv%C3%A4ndare",
+    "X_User_Org": "1",
+    "X_User_Typ": "kommun",
+    "X_Konto_Tid": "1765000000",
+    "X_Konto_Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "rollen bara med understreck",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw",
+    "X_User_Role": "CRM%20anv%C3%A4ndare"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "e-posten bara med understreck",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw",
+    "X_User_Email": "asa.provsson@example.com"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "id som inte är ett UUID",
+   "rubriker": {
+    "X-User-Id": "admin",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "iWD1BVuMsy_68kDQg0HcZO6Q6c8OvzIVstZkzugyKzk"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "okänd typ",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "admin",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "LVBQIOQVLd6X0olv1mAFmyfShKTa5RRciWudZ-1pe8E"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "tid som inte är ett tal",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "nu",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "tid med upphöjd siffra (osignerad)",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "²",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "tid med arabiska siffror (osignerad)",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "١٧٦٥",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "tid med 13 siffror",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1111111111111",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJw"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "tid med arabiska siffror, giltig signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "١٧٦٥٠٠٠٠٠٠",
+    "X-Konto-Sig": "rGw8G8qCqAJoikcH2JFd4U4zSYq9c7iZkm9nDbI0iV4"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "tid med upphöjd siffra, giltig signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000²",
+    "X-Konto-Sig": "nkdsOIRa-9D29EdO9F2SNAkxRe-bEecqOCcBMz8Q5bc"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "org med upphöjd siffra, giltig signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "¹",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "P8hkFQmIPmrv6Sdaii9sMedNFJK-HNNtZdbPtwuvYGk"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "org med bokstäver, giltig signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1a",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "Km9Y1j4ldWoMG-84C9dH1h7-i-kmxB9t7jJ-a-lyMCg"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "namn med %ZZ, giltig signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%ZZ",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "C6E3--Nk3z5zY1yI95mxLsURM1IlcTzSxhyyJcWgJ0Q"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "namn med ett ensamt %, giltig signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "50%",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "2nRW8U5ZxmaM36HOZEDvJFQoZSaREFz4nBsr7SRi2oc"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "namn med ofullständig UTF-8, giltig signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "36nlLGlHnQd-5gFfKjCIuI25mPFKcyQ7qc8jDN1kous"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "roll med %ZZ, giltig signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "%ZZ",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "Wz6GvibtdnmISkhpRPnsbGUGqdh8ZlwIv8B_IpgO7Uk"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "e-post med %-kodat @, giltig signatur",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson%40example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "I4JUUea_2mO6o61mb_DwlvvCHp72GYXpu8SUfpDsIno"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": {
+    "id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "email": "asa.provsson@example.com",
+    "name": "Åsa Provsson",
+    "role": "CRM användare",
+    "org": 1,
+    "typ": "kommun"
+   }
+  },
+  {
+   "namn": "signaturen ett tecken kortare",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJ"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "signaturen ett tecken längre",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJwA"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "signatur med tecken över 0xFF",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJĀ"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "giltig signatur med sista tecknet +0x100",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000000",
+    "X-Konto-Sig": "eOEh95LhhtEUGon4-eZw3nwdQoCSg1Mi1x32ezS1lJŷ"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": null
+  },
+  {
+   "namn": "exakt 60 s gammal",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1764999940",
+    "X-Konto-Sig": "KioQzQ8IhoL6XN2allE8pHCzgsOzL3C4cEKQIGp4_VQ"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": {
+    "id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "email": "asa.provsson@example.com",
+    "name": "Åsa Provsson",
+    "role": "CRM användare",
+    "org": 1,
+    "typ": "kommun"
+   }
+  },
+  {
+   "namn": "exakt 60 s i framtiden",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1765000060",
+    "X-Konto-Sig": "KwU8r2cPYhD8rbQGxwWJse3uwD3JqHRo4QGp6zdcNxM"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000,
+   "vantat": {
+    "id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "email": "asa.provsson@example.com",
+    "name": "Åsa Provsson",
+    "role": "CRM användare",
+    "org": 1,
+    "typ": "kommun"
+   }
+  },
+  {
+   "namn": "60,001 s gammal",
+   "rubriker": {
+    "X-User-Id": "5df64cf2-948a-47ea-b419-0c9affa2e0c8",
+    "X-User-Email": "asa.provsson@example.com",
+    "X-User-Name": "%C3%85sa%20Provsson",
+    "X-User-Role": "CRM%20anv%C3%A4ndare",
+    "X-User-Org": "1",
+    "X-User-Typ": "kommun",
+    "X-Konto-Tid": "1764999940",
+    "X-Konto-Sig": "KioQzQ8IhoL6XN2allE8pHCzgsOzL3C4cEKQIGp4_VQ"
+   },
+   "metod": "GET",
+   "vag": "/",
+   "app": "crm",
+   "nu": 1765000000.001,
+   "vantat": null
+  }
+ ]
+}
