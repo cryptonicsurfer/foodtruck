@@ -25,10 +25,15 @@ test("texten: ämnet, raderna och flowets meningar, med länken till platsen och
   assert.equal(subject, "Bokningsbekräftelse")
   for (const del of ["Provvagnen", "Torget <öst>", "https://foodtruck.businessfalkenberg.se/spaces/7", "16:00–22:00", "42", "Vid fontänen",
     "Tack för din bokning via Falkenberg Foodtruck App!", "Din plats är nu reserverad för ovan angivna tid.",
-    "Vi ser fram emot att välkomna dig och din foodtruck till Falkenberg!", "Teamet på Falkenberg App Space",
-    "Detta är ett automatiskt genererat meddelande. Vänligen svara inte på detta mail."]) {
+    "Vi ser fram emot att välkomna dig och din foodtruck till Falkenberg!", "Med vänliga hälsningar,\nBusiness Falkenberg",
+    "Business Falkenberg, Falkenbergs kommun"]) {
     assert.ok(text.includes(del), del)
   }
+  // t13: inga no-reply-fraser, och svar går till en riktig adress
+  for (const del of [text, html]) {
+    assert.ok(!/svara inte|automatiskt genererat|App Space/i.test(del))
+  }
+  assert.equal(bokningsmejl(B, "https://x").replyTo, "send@falkenbergsnaringsliv.se")
   assert.match(text, /lördag 1 juni 2030/)
   assert.ok(html.includes("Torget &lt;öst&gt;"))
   assert.ok(!html.includes("<öst>"))
@@ -120,4 +125,19 @@ test("avsändarnamnet sätts i koden, bara adressen tas ur SMTP_FROM (fynd a i k
     assert.doesNotMatch(msg, /Kunskapsarbetaren/)
   }
   for (const trasig of ["Namn <>", "ingen adress", "a@b@c"]) assert.equal(smtpConfigFromEnv({ ...SMTP, SMTP_FROM: trasig }), null, trasig)
+})
+
+test("Reply-To (t13): står i huvudet när den är satt, saknas annars, och en radbrytning stoppas", async () => {
+  const { buildMessage } = await import("../lib/mejl/smtp.ts")
+  const med = buildMessage("A <a@example.com>", { to: "b@example.org", subject: "x", text: "y", replyTo: "svar@example.com" })
+  assert.match(med, /^Reply-To: svar@example\.com\r\n/m)
+  assert.doesNotMatch(buildMessage("A <a@example.com>", { to: "b@example.org", subject: "x", text: "y" }), /^Reply-To:/m)
+  assert.throws(() => buildMessage("A <a@example.com>", { to: "b@example.org", subject: "x", text: "y", replyTo: "a@x\r\nBcc: c@y" }))
+})
+
+test("bekräftelsen som skickas har Reply-To till avsändaradressen (t13)", async () => {
+  const { d, skickat } = deps({ ...SMTP, APP_URL: "https://foodtruck.businessfalkenberg.se" })
+  assert.equal(await skickaBokningsbekraftelse({ id: "u1", email: "ft@example.org" }, B, d), "skickat")
+  assert.equal(skickat.length, 1)
+  assert.equal(skickat[0].replyTo, "send@falkenbergsnaringsliv.se")
 })

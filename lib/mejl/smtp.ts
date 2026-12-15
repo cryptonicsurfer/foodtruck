@@ -26,7 +26,7 @@ export type MailAttachment = { filename: string; contentType: string; content: s
 
 /** `html` är valfri; finns den skickas multipart/alternative med `text` som reserv.
  *  Bilagor läggs i en yttre multipart/mixed. */
-export type MailMessage = { to: string; subject: string; text: string; html?: string; attachments?: MailAttachment[] };
+export type MailMessage = { to: string; subject: string; text: string; html?: string; replyTo?: string; attachments?: MailAttachment[] };
 
 /** Namnet mottagaren ser som avsändare. Sätts här, inte i SMTP_FROM: värdet där delas med konto och hade ett annat
  *  apps namn (klickproven av C2, fynd a). Bara adressen tas ur SMTP_FROM. */
@@ -61,10 +61,12 @@ const base64Body = (content: string): string =>
 /** Bygger hela meddelandet (huvuden + base64-delar, CRLF), redo för DATA. */
 export function buildMessage(from: string, msg: MailMessage, now: Date = new Date()): string {
   for (const [v, w] of [[from, "from"], [msg.to, "to"], [msg.subject, "subject"]] as const) assertSingleLine(v, w);
+  if (msg.replyTo !== undefined) assertSingleLine(msg.replyTo, "replyTo");
   const domain = bareAddress(from).split("@")[1] || "localhost";
   const headers = [
     `From: ${from}`,
     `To: ${msg.to}`,
+    ...(msg.replyTo ? [`Reply-To: ${msg.replyTo}`] : []),
     `Subject: ${encodeHeaderWord(msg.subject)}`,
     `Date: ${now.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: <${randomBytes(16).toString("hex")}@${domain}>`,

@@ -28,8 +28,10 @@ export const STYCKEN = [
   "Om du behöver göra ändringar i din bokning eller har frågor, vänligen kontakta oss så snart som möjligt eller sköt det själv i appen.",
   "Vi ser fram emot att välkomna dig och din foodtruck till Falkenberg!",
 ] as const
-export const HALSNING = ["Med vänliga hälsningar,", "Teamet på Falkenberg App Space"] as const
-export const AUTOMATISKT = "Detta är ett automatiskt genererat meddelande. Vänligen svara inte på detta mail."
+export const HALSNING = ["Med vänliga hälsningar,", "Business Falkenberg"] as const
+/** Sidfoten. Förut "automatiskt genererat … svara inte": no-reply-fraser drar ned mejlet hos Hotmail (t13), och svar
+ *  går nu till SVARSADRESS. */
+export const SIDFOT = "Business Falkenberg, Falkenbergs kommun"
 
 export function bokningHtml(r: BokningsRader): string {
   const e = escapeHtml
@@ -82,7 +84,7 @@ export function bokningHtml(r: BokningsRader): string {
       <table role="presentation" width="520" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:520px;">
         <tr>
           <td class="muted" align="center" style="padding:16px 28px;font-family:${FONT};font-size:12px;color:#7a8291;">
-            ${e(AUTOMATISKT)}
+            ${e(SIDFOT)}
           </td>
         </tr>
       </table>

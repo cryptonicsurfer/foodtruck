@@ -17,7 +17,10 @@
  * Relativa importer med .ts: filen laddas också av proven (node --test).
  */
 import { sendMail, smtpConfigFromEnv, type MailMessage, type SmtpConfig } from "./mejl/smtp.ts"
-import { bokningHtml, AUTOMATISKT, HALSNING, STYCKEN, type BokningsRader } from "./mejl/mail-html.ts"
+import { bokningHtml, SIDFOT, HALSNING, STYCKEN, type BokningsRader } from "./mejl/mail-html.ts"
+
+/** Svar på bekräftelsen (t13). Tills Paul har valt en riktig brevlåda: avsändaradressen. */
+export const SVARSADRESS = "send@falkenbergsnaringsliv.se"
 import { arProd, PROD_URL } from "./startkontroll.ts"
 
 export const TAK_PER_ANVANDARE = 20
@@ -86,7 +89,7 @@ export function tillaten(adress: string, lista: string[] | null): boolean {
   return lista.some((post) => (post.startsWith("@") ? a.endsWith(post) && a.indexOf("@") === a.length - post.length : a === post))
 }
 
-export function bokningsmejl(b: Bokning, appUrl: string): { subject: string; text: string; html: string } {
+export function bokningsmejl(b: Bokning, appUrl: string): { subject: string; text: string; html: string; replyTo: string } {
   const start = stockholm(b.start)
   const slut = stockholm(b.end)
   const rader: BokningsRader = {
@@ -112,9 +115,9 @@ export function bokningsmejl(b: Bokning, appUrl: string): { subject: string; tex
     "",
     ...HALSNING,
     "",
-    AUTOMATISKT,
+    SIDFOT,
   ].join("\n")
-  return { subject: "Bokningsbekräftelse", text, html: bokningHtml(rader) }
+  return { subject: "Bokningsbekräftelse", text, html: bokningHtml(rader), replyTo: SVARSADRESS }
 }
 
 /** Skickar bekräftelsen. Kastar aldrig: utfallet kommer som svar, och felen som LARM-rader. */
