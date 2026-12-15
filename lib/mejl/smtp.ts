@@ -28,10 +28,16 @@ export type MailAttachment = { filename: string; contentType: string; content: s
  *  Bilagor läggs i en yttre multipart/mixed. */
 export type MailMessage = { to: string; subject: string; text: string; html?: string; attachments?: MailAttachment[] };
 
+/** Namnet mottagaren ser som avsändare. Sätts här, inte i SMTP_FROM: värdet där delas med konto och hade ett annat
+ *  apps namn (klickproven av C2, fynd a). Bara adressen tas ur SMTP_FROM. */
+export const AVSANDARNAMN = "Business Falkenberg Foodtruck";
+
 export function smtpConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SmtpConfig | null {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM } = env;
   if (!SMTP_HOST || !SMTP_USER || !SMTP_PASSWORD || !SMTP_FROM) return null;
-  return { host: SMTP_HOST, port: Number(SMTP_PORT || 587), user: SMTP_USER, password: SMTP_PASSWORD, from: SMTP_FROM };
+  const adress = bareAddress(SMTP_FROM);
+  if (!/^[^\s@<>"]+@[^\s@<>"]+$/.test(adress)) return null;
+  return { host: SMTP_HOST, port: Number(SMTP_PORT || 587), user: SMTP_USER, password: SMTP_PASSWORD, from: `${AVSANDARNAMN} <${adress}>` };
 }
 
 /** Adressen utan visningsnamn: "CRM <a@b.se>" → "a@b.se". */

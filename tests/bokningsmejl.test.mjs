@@ -108,3 +108,16 @@ test("utan SMTP: LARM och inget utskick", async () => {
   assert.equal(skickat.length, 0)
   assert.equal(larm.length, 1)
 })
+
+test("avsändarnamnet sätts i koden, bara adressen tas ur SMTP_FROM (fynd a i klickproven)", async () => {
+  const { smtpConfigFromEnv, buildMessage, AVSANDARNAMN } = await import("../lib/mejl/smtp.ts")
+  assert.equal(AVSANDARNAMN, "Business Falkenberg Foodtruck")
+  for (const from of ["Kunskapsarbetaren <send@example.com>", "send@example.com", " send@example.com "]) {
+    const cfg = smtpConfigFromEnv({ ...SMTP, SMTP_FROM: from })
+    assert.equal(cfg.from, "Business Falkenberg Foodtruck <send@example.com>", from)
+    const msg = buildMessage(cfg.from, { to: "a@example.org", subject: "x", text: "y" })
+    assert.match(msg, /^From: Business Falkenberg Foodtruck <send@example\.com>\r\n/m)
+    assert.doesNotMatch(msg, /Kunskapsarbetaren/)
+  }
+  for (const trasig of ["Namn <>", "ingen adress", "a@b@c"]) assert.equal(smtpConfigFromEnv({ ...SMTP, SMTP_FROM: trasig }), null, trasig)
+})

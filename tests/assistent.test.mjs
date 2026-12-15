@@ -56,7 +56,9 @@ test("create_foodtrucker: POST /users utan lösenord, vagnen, och inget återst�
   assert.equal(kropp.role, "678efff4-6582-41a5-8b5d-e197dac5ae73")
   assert.ok(!data.anrop.some((a) => a.vag.startsWith("/auth")))
   assert.match(r.message, /loggar in med en kod/)
-  assert.match(r.message, /foodtruck\.businessfalkenberg\.se/)
+  // Värden kommer från APP_URL (fynd b i klickproven): staging pekar inte på prod.
+  assert.match(r.message, /på foodtruck-staging\.example\.org\.$/)
+  assert.doesNotMatch(r.message, /foodtruck\.businessfalkenberg\.se/)
   assert.ok(data.anrop.every((a) => a.anvandare === CHEF.id))
 })
 
@@ -78,4 +80,11 @@ test("förslagsloggen skrivs med chefens eget id, i raden och i X-User-Id", asyn
   assert.equal(await claimRow("f0000000-0000-4000-8000-000000000000", "confirming", ANV), true)
   assert.equal(data.anrop[0].metod, "PATCH")
   assert.equal(data.anrop[0].anvandare, CHEF.id)
+})
+
+test("appVard: APP_URL:s värd, annars prod, också vid ett trasigt värde", async () => {
+  const { appVard } = await import("../lib/assistant/execute.ts")
+  assert.equal(appVard({ APP_URL: "https://foodtruck-staging.businessfalkenberg.se/" }), "foodtruck-staging.businessfalkenberg.se")
+  assert.equal(appVard({}), "foodtruck.businessfalkenberg.se")
+  assert.equal(appVard({ APP_URL: "inte en url" }), "foodtruck.businessfalkenberg.se")
 })

@@ -6,6 +6,16 @@
 import { dataApi } from "../data-api.ts"
 import type { Anvandare } from "../anvandare.ts"
 import type { Proposal, Snapshot } from "./impact.ts"
+import { PROD_URL } from "../startkontroll.ts"
+
+/** Värden ägaren loggar in på: appens egen (APP_URL), så att staging inte pekar på prod (klickproven av C2, fynd b). */
+export function appVard(env: Record<string, string | undefined> = process.env): string {
+  try {
+    return new URL(env.APP_URL || PROD_URL).host
+  } catch {
+    return new URL(PROD_URL).host
+  }
+}
 
 export type ExecResult = { ok: boolean; message: string; details?: unknown }
 
@@ -87,7 +97,7 @@ export async function executeProposal(p: Proposal, anv: Anvandare, data: Snapsho
         await dataApi.deleteFoodTruckUser(user.data.id, anv).catch(() => {})
         throw e
       }
-      return { ok: true, message: `${p.foodtruck_name} är skapad. Ägaren loggar in med en kod som skickas till ${p.email}, på foodtruck.businessfalkenberg.se.` }
+      return { ok: true, message: `${p.foodtruck_name} är skapad. Ägaren loggar in med en kod som skickas till ${p.email}, på ${appVard()}.` }
     }
     case "set_foodtruck_active": {
       await dataApi.setFoodTruckActive(String(p.foodtruck_id), p.active, anv)
