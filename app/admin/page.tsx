@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { skapaAktor } from "@/lib/aktor"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
 import { AdminAssistant } from "@/components/admin-assistant"
@@ -172,6 +173,7 @@ export default function AdminPage() {
 
   // Add food truck dialog state
   const [addTruckDialog, setAddTruckDialog] = useState(false)
+  const [aktorFel, setAktorFel] = useState<string | null>(null)
   const [availableUsers, setAvailableUsers] = useState<AvailableUser[]>([])
   const [createNewUser, setCreateNewUser] = useState(false)
   const [newTruck, setNewTruck] = useState({
@@ -536,65 +538,27 @@ export default function AdminPage() {
 
   const handleCreateFoodTruck = async () => {
     if (!newTruck.name) return
-
     setCreatingTruck(true)
+    setAktorFel(null)
     try {
-      let userId = newTruck.userId
-
-      // If creating a new user
-      if (createNewUser) {
-        if (!newTruck.userEmail || !newTruck.userFirstName || !newTruck.userLastName) {
-          setError("Fyll i alla användarfält")
-          setCreatingTruck(false)
-          return
-        }
-
-        const userResult = await adminCreateFoodTruckUser({
-          email: newTruck.userEmail,
-          first_name: newTruck.userFirstName,
-          last_name: newTruck.userLastName
-        })
-
-        if (!userResult.success) {
-          setError(userResult.error || "Kunde inte skapa användare")
-          setCreatingTruck(false)
-          return
-        }
-
-        userId = userResult.data.id
-      }
-
-      if (!userId) {
-        setError("Välj en användare eller skapa en ny")
-        setCreatingTruck(false)
+      // Felet står i dialogen (aktorFel), inte i sidans felruta bakom den (klickproven av C2).
+      const r = await skapaAktor(newTruck, createNewUser, { skapaAnvandare: adminCreateFoodTruckUser, skapaVagn: adminCreateFoodTruck })
+      if (!r.ok) {
+        setAktorFel(r.fel)
         return
       }
-
-      const result = await adminCreateFoodTruck({
-        name: newTruck.name,
-        description: newTruck.description || undefined,
-        user: userId
+      await loadData()
+      setAddTruckDialog(false)
+      setNewTruck({
+        name: "",
+        description: "",
+        userId: "",
+        userEmail: "",
+        userFirstName: "",
+        userLastName: ""
       })
-
-      if (result.success) {
-        await loadData()
-        setAddTruckDialog(false)
-        setNewTruck({
-          name: "",
-          description: "",
-          userId: "",
-          userEmail: "",
-          userFirstName: "",
-          userLastName: ""
-        })
-        setCreateNewUser(false)
-        setError(null)
-      } else {
-        setError(result.error || "Kunde inte skapa foodtruck")
-      }
-    } catch (err) {
-      setError("Ett fel uppstod")
-      console.error(err)
+      setCreateNewUser(false)
+      setError(null)
     } finally {
       setCreatingTruck(false)
     }
@@ -1443,6 +1407,7 @@ export default function AdminPage() {
         {/* Add Food Truck Dialog */}
         <Dialog open={addTruckDialog} onOpenChange={(open) => {
           setAddTruckDialog(open)
+          setAktorFel(null)
           if (!open) {
             setCreateNewUser(false)
             setNewTruck({
@@ -1554,6 +1519,11 @@ export default function AdminPage() {
                 )}
               </div>
             </div>
+            {aktorFel && (
+              <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {aktorFel}
+              </p>
+            )}
             <DialogFooter>
               <Button variant="outline" onClick={() => setAddTruckDialog(false)}>
                 Avbryt
