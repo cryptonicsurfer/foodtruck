@@ -1,12 +1,12 @@
 /**
- * The assistant's log (`foodtruck_assistant_actions`), written ONLY by the server with
- * the service account `foodtruck.agent@falkenberg.se` (ASSISTANT_DIRECTUS_TOKEN). That
- * account can create/read/update this one collection and nothing else; users have no
- * permissions on it, so they can't forge or edit rows. The change itself always runs
- * with the user's own token, so Directus' activity log shows who did it.
+ * The assistant's log (`foodtruck_assistant_actions`), written by the server through data-api with the Head of
+ * Foodtruck's OWN id (C2-4, konto specs/c2-foodtruck.md). data-api's rule lets Head of Foodtruck read, create and update
+ * only their own rows (`user = $CURRENT_USER`), which matches the `row.user === userId` check in confirm. No service
+ * account and no static token.
  */
-import { serverEnv } from "@/lib/env"
-import type { Card, Proposal } from "./impact"
+import { dataApi } from "../data-api.ts"
+import type { Anvandare } from "../anvandare.ts"
+import type { Card, Proposal } from "./impact.ts"
 
 const COLLECTION = "foodtruck_assistant_actions"
 export const PROPOSAL_TTL_MS = 10 * 60 * 1000
@@ -25,34 +25,16 @@ export type LogRow = {
   result?: unknown
 }
 
-function serviceToken(): string {
-  const t = process.env.ASSISTANT_DIRECTUS_TOKEN
-  if (!t) throw new Error("ASSISTANT_DIRECTUS_TOKEN saknas")
-  return t
-}
-
-async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${serverEnv.DIRECTUS_URL}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${serviceToken()}`, ...(init.headers ?? {}) },
-    cache: "no-store",
-  })
-  if (!res.ok) throw new Error(`Loggen svarade ${res.status}`)
-  return res.status === 204 ? (undefined as T) : ((await res.json()) as { data: T }).data
-}
-
-export async function logProposal(row: { user: string; prompt: string; proposal: Proposal; card: Card }): Promise<string> {
-  const created = await req<{ id: string }>(`/items/${COLLECTION}?fields=id`, {
-    method: "POST",
-    body: JSON.stringify({ ...row, status: "pending" }),
-  })
+/** The row's `user` is always the caller's own id (from konto's headers), never anything else. */
+export async function logProposal(row: { prompt: string; proposal: Proposal; card: Card }, anv: Anvandare): Promise<string> {
+  const created = await dataApi.logWrite<{ id: string }>("POST", `/items/${COLLECTION}?fields=id`, { ...row, user: anv.id, status: "pending" }, anv)
   return created.id
 }
 
-export async function getLogRow(id: string): Promise<LogRow | null> {
+export async function getLogRow(id: string, anv: Anvandare): Promise<LogRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null
   try {
-    return await req<LogRow>(`/items/${COLLECTION}/${id}`)
+    return await dataApi.logGet<LogRow>(`/items/${COLLECTION}/${id}`, anv)
   } catch {
     return null
   }
@@ -60,24 +42,19 @@ export async function getLogRow(id: string): Promise<LogRow | null> {
 
 /**
  * Move a row from `pending` to `to`. Returns false if it was already taken.
- * NOT atomic on its own: Directus' update-by-query reads the matching keys and then
+ * NOT atomic on its own: an update-by-query reads the matching keys and then
  * updates them, so concurrent calls can both "win" (tested on staging 2026-10-30: up to
  * 7 of 20 parallel claims succeeded). Callers that execute something must hold
  * withRowLock() around claim + execute.
  */
-export async function claimRow(id: string, to: LogStatus): Promise<boolean> {
-  const updated = await req<{ id: string }[]>(`/items/${COLLECTION}?fields=id`, {
-    method: "PATCH",
-    body: JSON.stringify({ query: { filter: { id: { _eq: id }, status: { _eq: "pending" } } }, data: { status: to } }),
-  })
+export async function claimRow(id: string, to: LogStatus, anv: Anvandare): Promise<boolean> {
+  const updated = await dataApi.logWrite<{ id: string }[]>("PATCH", `/items/${COLLECTION}?fields=id`,
+    { query: { filter: { id: { _eq: id }, status: { _eq: "pending" } } }, data: { status: to } }, anv)
   return Array.isArray(updated) && updated.length === 1
 }
 
-export async function finishRow(id: string, status: LogStatus, result: unknown): Promise<void> {
-  await req(`/items/${COLLECTION}/${id}?fields=id`, {
-    method: "PATCH",
-    body: JSON.stringify({ status, result, executed_at: new Date().toISOString() }),
-  })
+export async function finishRow(id: string, status: LogStatus, result: unknown, anv: Anvandare): Promise<void> {
+  await dataApi.logWrite("PATCH", `/items/${COLLECTION}/${id}?fields=id`, { status, result, executed_at: new Date().toISOString() }, anv)
 }
 
 // One Node process serves the app (one container), so an in-process lock per row is

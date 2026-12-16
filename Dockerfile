@@ -18,16 +18,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # NEXT_PUBLIC_* values are inlined at build time, so they must be present now.
-# APP_URL/DIRECTUS_URL too: next.config.ts `env:` inlines them (server code
-# included), so runtime env_file does not reach them. .env is not in the build
-# context (.dockerignore) — everything comes in as build-args from compose.
+# APP_URL too: next.config.ts `env:` inlines it. .env is not in the build
+# context (.dockerignore) — these two come in as build-args from compose.
+# The keys (KONTO_APPNYCKEL, DATA_API_*), SMTP_* and the rest are runtime only
+# (env_file), never build-args: nothing secret is baked into the image.
 ARG APP_URL
-ARG DIRECTUS_URL
-ARG NEXT_PUBLIC_DIRECTUS_URL
 ARG NEXT_PUBLIC_APP_URL
 ENV APP_URL=$APP_URL
-ENV DIRECTUS_URL=$DIRECTUS_URL
-ENV NEXT_PUBLIC_DIRECTUS_URL=$NEXT_PUBLIC_DIRECTUS_URL
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 RUN pnpm build
 

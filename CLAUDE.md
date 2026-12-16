@@ -14,86 +14,92 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Next.js 15 with App Router and Turbopack
 - React 19 with TanStack Query for data fetching
 - Tailwind CSS 4 with shadcn/ui components (Radix UI primitives)
-- Directus CMS backend at cms.businessfalkenberg.se
+- **Login: konto** (Caddy `forward_auth`, signed `X-User-*` headers). **Data: data-api** in konto mode against the
+  database `foodtruck` (C2, konto `specs/c2-foodtruck.md`). Before C2 both were Directus at cms.businessfalkenberg.se;
+  **prod still runs the Directus version until the switch in January 2027** (C2's P-steps). Do not deploy this code to
+  prod before staging (S5) and the review.
 - **Maps: MapLibre GL + OpenFreeMap** (since 2026-10-26, replaced Google Maps
   after its key died). `maplibre-gl` is pinned exactly (`6.13.0`), tiles/style
   from `tiles.openfreemap.org` (OpenStreetMap data) — **no API key, no billing**.
   Everything goes through `lib/maplibre.ts` (`loadMaplibre()`, `MAP_STYLE_URL`);
-  switching provider = change that one URL. The `spaces.location` editor inside
-  **Directus admin** is the CMS's own MapLibre/OSM widget. Coordinates are stored
-  once as a PostGIS Point (SRID 4326, GeoJSON `[lng, lat]`) and rendered by both.
+  switching provider = change that one URL. Coordinates are stored once as a
+  PostGIS Point (SRID 4326, GeoJSON `[lng, lat]`).
 
 ### Key Architectural Patterns
 
-**Server Actions Pattern**: All Directus API communication flows through:
-1. `app/actions.ts` - Server actions that handle authentication and call directusServer
-2. `lib/directus-server.ts` - Low-level Directus API wrapper with typed requests
+**Server Actions Pattern**: All data goes through:
+1. `app/actions.ts` - Server actions. **Each one starts with `inloggad()` or `kravAdmin()`** (`lib/anvandare.ts`)
+   before any call to data-api; every `admin*` action with `kravAdmin()` (F45). `tests/actions.test.mjs` reads the
+   file and checks it, and calls every action unsigned (401, 0 data-api calls) and as a foodtrucker (403 for admin).
+2. `lib/data-api.ts` - data-api client: `Authorization: Bearer da_foodtruck.…` (`DATA_API_APPNYCKEL`) + `X-User-Id`.
+   **Same paths and query strings as before C2** (parity-tested in bf-data-api, `tests/data-api.test.mjs` pins them).
+   **Never add a new query form without a parity test in data-api first.** Every function takes an `Anvandare`
+   (from `lib/anvandare.ts`), never an id as text: the id comes only from konto's verified headers, never from a
+   body, a query string or the assistant's model.
 
-**Authentication Flow**:
-- Directus auth with JWT tokens stored in httpOnly cookies (`access_token`, `refresh_token`)
-- `lib/auth-context.tsx` - Client-side auth state management via React Context
-- `components/protected-route.tsx` - Route protection wrapper with redirect-after-login support
-- Auth pages: `/login`, `/auth/password-request`, `/auth/password-reset`
-- No signup page (users created in Directus admin)
-- **Login errors** come from Directus' error code (`directusServer.login` does its
-  own fetch; `directusRequest` would flatten every 401). `INVALID_OTP` → the form
-  asks for the authenticator code (2FA accounts; Directus checks the password
-  first). **"Fel e-post eller lösenord" with a password you know is right:** check
-  the account's status in Directus admin — a suspended account (e.g. after too
-  many failed attempts, if `AUTH_LOGIN_ATTEMPTS` is set; wrong codes count) also
-  gets `INVALID_CREDENTIALS`, and the app can't tell the two apart.
-- **Booking is owner-only**: `/booking` only works for a user whose account has a
-  linked `foodtruck` (the Foodtrucker role). Admin / "Head of Foodtruck" accounts
-  have **no** foodtruck, so `handleBookSpace` returns early — the page shows an
-  amber "ingen foodtruck kopplad" banner (gated by a `userLoaded` flag) instead
-  of letting them book. To test the booking flow, log in as a foodtruck account.
-- Admin access (`/admin` + admin server actions) = `hasAdminAccess()` in `app/actions.ts`:
-  role `Administrator` / `Head of Foodtruck` (`ADMIN_ROLES`) **or** the policy
-  "Head of food truck spaces" attached directly to the user. A Directus user has
-  one role, so colleagues whose role belongs to another app (Helena = CRM användare,
-  Johan = Destination Falkenberg) get the policy on their account instead — before
-  2026-10-28 the app checked role name only and shut them out of `/admin` although
-  Directus let them do everything. The policy lookup fails closed.
-  **The lookup needs two read permissions on the policy itself** (added 2026-11-04,
-  `directus_permissions` id 319 + 320): `directus_users.policies` and
-  `directus_access` (`id,user,policy`), both filtered to `$CURRENT_USER`. Directus'
-  minimal app permissions don't include them, and a forbidden field in `fields=` is
-  **silently dropped** (no 403) → empty list → "not admin", with nothing in the logs.
-  Helena and Johan were locked out 2026-10-28 → 11-04 because of this.
-  The lookup only sees policies attached **directly to the user**. Putting the policy
-  on another role (not named Head of Foodtruck) would not be detected.
-- **Who can create whom:** Head of Foodtruck (role or policy) creates Foodtruckers
-  in the app (`/admin`) and in Directus, and new Head of Foodtruck users **only in
-  Directus admin** (cms.businessfalkenberg.se → Users). The policy's create/update
-  validation only allows the roles Foodtrucker and Head of Foodtruck — picking
-  Administrator or CRM användare gives a bare 400 (Helena hit this 2026-10-28).
-- **Email**: the app sends no mail itself — password-reset goes through Directus
-  (`/auth/password/request`). Directus is configured for **Gmail SMTP**
-  (`smtp.gmail.com:465`, SSL) from **`businessfalkenberg@gmail.com`** with a
-  Gmail app-password (the MS365 route was never set up — consultants blocked
-  access). Config + SMTP reachability verified 2026-06; actual delivery not
-  load-tested (no sends in 30 days). To test: trigger a reset and tail
-  `docker logs directus-directus-1` for SMTP errors.
+**Authentication (C2)**:
+- **konto does the login.** Caddy runs `konto_skydd_<env> foodtruck <port>` on everything except the public paths;
+  konto sends `X-User-Id/Email/Name/Role/Org/Typ` + `X-Konto-Tid` + `X-Konto-Sig` (HMAC with `KONTO_APPNYCKEL` over
+  app, method, raw path and time, 60 s). Heads of Foodtruck (kommun) log in with intranet SSO, foodtruckers
+  (extern) with a code by mail. The app has no login page, no cookies, no passwords, no sessions.
+- **The signature is checked twice** (review of konto PR 81, M1 and M2):
+  - `middleware.ts` (Next 15.5 Node middleware; **not** `proxy.ts`, which Next 15 ignores) on every path except
+    `lib/publika.ts`. No valid signature → 401, no redirect. It also writes `x-foodtruck-metod`, `x-foodtruck-vag`
+    and `x-foodtruck-intern` (HMAC) so actions know the raw path; incoming `x-foodtruck-*` are stripped.
+  - `lib/anvandare.ts` `inloggad()` in every server action and route handler: checks konto's signature itself over
+    the method and path middleware wrote. A server action is chosen by the `Next-Action` header, not by the path, so
+    `POST /idag` with an action id reaches action code without middleware checking anything (t21).
+- **Public paths** (`lib/publika.ts`, same list as the Caddy block): `/idag`, `/_next/static/*`, `/favicon.ico`,
+  `/icon*`, `/apple-touch-icon*`, `/robots.txt`, `/manifest*`. Exact raw match: `/IDAG`, `/%69dag`, `/idag%2f..` are
+  not public. `/lankar` and `/_next/image` are **not** public. `/assets/*` never reaches the app (Caddy → data-api).
+- **Roles:** `X-User-Role` is exactly `Head of Foodtruck` (admin) or `Foodtrucker` (no rename, C2-5). Any other role,
+  or a service account, is not let in. Roles are set in konto (`konto roll`), not in the app.
+- **Logout:** `POST /_konto/logga-ut` (Caddy sends `/_konto/*` to konto). `lib/auth-context.tsx` gets the user from
+  the server action `getCurrentUserWithRole()`, which reads the headers (no data-api call).
+- **Local dev** has no konto in front: every page is 401. Test with `pnpm test` (signed headers in `tests/hjalp.mjs`),
+  or against staging.
+- `instrumentation.ts` (`lib/startkontroll.ts`) refuses to start without a valid `KONTO_APPNYCKEL` (64 hex),
+  `DATA_API_APPNYCKEL` (`da_foodtruck.<43>`) and `DATA_API_URL`, with `FOODTRUCK_MEJL_TILLATNA` set in prod, and
+  without it outside prod (prod = APP_URL's host). It then pings `DATA_API_URL/server/ping` and logs the result
+  (never stops the start). Prod's compose joins the external network `foodtruck-data` (created by data-api).
+- **Booking is owner-only** (F16): `createBooking` refuses a booking for any truck but the caller's own (403), and
+  sends only `foodtruck/space/start/end`. `/booking` only works for a user with a linked `foodtruck` (Foodtrucker).
+  Head of Foodtruck has **no** foodtruck — the page shows an amber "ingen foodtruck kopplad" banner. `updateFoodTruck`
+  (own truck) accepts only `name`, `description`, `image` — never `user` or `active` (400). `cancelBooking` checks
+  the booking's truck is the caller's own (F46, 403). `adminDeleteSpace` refuses a space with bookings (F15, 409).
+  data-api has the same rules (F16 as a rule in data-api's per-app list).
+- **Who can create whom:** Head of Foodtruck creates foodtruckers in `/admin` and with the assistant: `POST /users`
+  through data-api → konto P3 creates an **external** account with the Foodtrucker role (`FOODTRUCKER_ROLL_ID` in
+  `lib/data-api.ts`, the one place the id lives), **no password, no mail**: the foodtrucker logs in with a code.
+  Removing a foodtrucker removes the **role** (`DELETE /users/<id>` → P3); the konto account is never deleted. Heads
+  of Foodtruck are given the role in konto (`konto roll`), not in the app. Blocking and unblocking: `konto häv-spärr`
+  in the terminal (C2-6).
+- **Email**: the app sends one mail itself, the **booking confirmation** (`lib/bokningsmejl.ts`, SMTP client
+  `lib/mejl/smtp.ts` from the auth-epostkod skill, port 587 STARTTLS only, same `send@` mailbox and `SMTP_*` names as
+  konto). Sent after a successful booking, never awaited by it; a failure never stops the booking and gives a
+  `LARM: …` line on stderr (no addresses). Caps: 20 per user and day, 200 per day for the app (in memory, reset on
+  restart; the mailbox is shared with konto's login codes). `FOODTRUCK_MEJL_TILLATNA` (staging only) limits who gets
+  mail. Login codes are konto's mail.
 
 **Provider Hierarchy** (in `app/layout.tsx`):
 ```
-EnvProvider → QueryProvider → AuthProvider
+QueryProvider → AuthProvider
 ```
 The shadcn `<Toaster />` is also mounted in `app/layout.tsx` (after the
 providers). It must stay mounted — without it, every `toast()` call across the
 app silently does nothing (see Gotchas).
 
-### Directus Schema
+### Data schema (database `foodtruck`, read and written through data-api)
 
 **Collections:**
-- `foodtrucks` - id, name, user (FK to Directus user), bookings relation
+- `foodtrucks` - id, name, user (FK to `users`, mirrored from konto by data-api), bookings relation
 - `spaces` - id, name, location (PostGIS Point, SRID 4326, `[lng, lat]`; spaces without it just don't get a map marker — booking still works via the list), time_slots, bookings relation, `bookable_from`/`bookable_to` (date, nullable — seasonal booking window; null = always bookable)
 - `foodtruck_bookings` - id, foodtruck (FK), space (FK), start, end datetimes
 - `foodtruck_rules` - Booking rules (max_future_bookings, max_days_ahead, last_minute_booking_hours)
 - `space_blocked_dates` - id, space (FK), date (`yyyy-MM-dd`), time_slot (`morning` | `evening` | `all_day`), reason?, status (`published` | `archived`). Admin-managed; `createBooking()` rejects bookings via `isSpaceBlocked()` before they're created. Independent of `foodtruck_rules`.
 
 **Key Relationships:**
-- Food truck owners (Directus users) have one food truck
+- Food truck owners (konto accounts with the Foodtrucker role) have one food truck
 - Food trucks and spaces have many bookings
 - Each booking links one food truck to one space for a time period
 
@@ -105,20 +111,21 @@ foodtruckers — every change is a **confirm card**, nothing is written before
 Bekräfta. Spec: `specs/admin-assistent.md`. Code: `lib/assistant/*`,
 `components/admin-assistant.tsx`, routes `app/api/admin-assistant/{,confirm,status}`.
 - **Every route starts with `guard()`** (`lib/assistant/guard.ts`): kill switch
-  (`ASSISTANT_ENABLED=1`, else 404) → same-origin → logged in (renews an expired
-  access token once) → `hasAdminAccess()` (else 403; foodtruckers get 403) → per-user
-  hourly cap. A new assistant route without it is a bug.
-- **Changes run with the user's own token** at Bekräfta, so Directus' activity log
-  shows the person. The service account `foodtruck.agent@falkenberg.se`
-  (`ASSISTANT_DIRECTUS_TOKEN`) only writes the log `foodtruck_assistant_actions`;
-  Bekräfta claims a row atomically (`pending` → `confirming`), so a double click
-  can't run it twice. Confirm re-runs `analyzeImpact()`; if warnings changed, a new
+  (`ASSISTANT_ENABLED=1`, else 404) → same-origin → `kravAdmin()` (konto's signature,
+  401; not Head of Foodtruck, 403) → per-user hourly cap. A new assistant route
+  without it is a bug.
+- **Changes run as the user** (X-User-Id) at Bekräfta. The log
+  `foodtruck_assistant_actions` is written with the Head's **own id** through data-api
+  (C2-4; no service account, no static token); data-api lets them read and update only
+  their own rows. Bekräfta claims a row (`pending` → `confirming`) under an in-process
+  lock, so a double click can't run it twice. `create_foodtrucker` sends no password
+  mail; `delete_foodtrucker` removes the truck and the role, never the account. Confirm re-runs `analyzeImpact()`; if warnings changed, a new
   card is shown and nothing runs.
 - **Rules live in `lib/foodtruck-policy.ts`** (plain data, `stopp`/`varning`). New
   rules from Gata & trafik → edit there, `pnpm test`, deploy.
-- **Schema** (log collection, `spaces.address`, `spaces.aliases`, role/policy/user)
-  via `ops/directus/assistant-schema.sh <staging|prod> <status|apply|revert>` on the
-  VPS, with an admin static token in `~/.directus-admin-token-<env>`.
+- **Schema** (log collection, `spaces.address`, `spaces.aliases`) was created in
+  Directus by `ops/directus/assistant-schema.sh` before C2 and travels to the database
+  `foodtruck` with the dump. The script is kept for the rollback window only.
 - Model chain: TensorX DeepSeek (`LLM_*`) → Mistral fallback, plain `fetch` (no SDK).
   The system prompt must stay identical between turns (prefix cache); today's date
   rides on the user message.
@@ -131,29 +138,31 @@ togs bort 28 juli 12:09"). Views per space and per foodtruck, search, "Närmast 
 (browser geolocation against `spaces.location`), map link. Hidden from search engines
 (robots meta + `X-Robots-Tag` in `next.config.ts`). Foodtruck names only, never owners.
 - Code: `app/idag/page.tsx`, `components/public-schedule.tsx`, pure logic + tests in
-  `lib/public-schedule.ts`, Directus access in `lib/public-data.ts`.
-- **Off unless `PUBLIC_SCHEDULE_ENABLED=1` and `PUBLIC_SCHEDULE_TOKEN` is set** (404,
-  and cancellations are not logged).
-- Reads go through the service account `foodtruck.public@falkenberg.se`, which can read
-  only named fields (no `foodtrucks.user`, no `directus_users`). Schema, role, policy,
-  account, address fill and history import: `ops/directus/public-schedule-schema.sh`.
+  `lib/public-schedule.ts`, data access in `lib/public-data.ts`.
+- **Off unless `PUBLIC_SCHEDULE_ENABLED=1`** (404).
+- **Reads are anonymous through data-api** (C2-4): no `Authorization`, no `X-User-Id`.
+  data-api then applies only the read rules of the policy "Foodtruck public schedule",
+  same field list as before (no `foodtrucks.user`, no contact details). Images are
+  `/assets/<id>` on the own host. `/idag` works when konto is down.
 - **Cancellations are hard deletes**, so `cancelBooking()` reads the booking first and
-  writes it to `foodtruck_cancelled_bookings` after the delete. A booking deleted straight
-  in Directus admin is not logged. A failed log write never stops a cancellation.
-- If Directus can't be read the page shows an error, **never an empty list** — "no
+  writes it to `foodtruck_cancelled_bookings` after the delete, **as the user who
+  cancels** (X-User-Id; foodtruckers only for their own truck, a rule in data-api). This
+  happens whether `/idag` is on or not. A failed log write never stops a cancellation.
+- If data-api can't be read the page shows an error, **never an empty list** — "no
   booking" would be a false answer to an officer on site.
 - A pass running past midnight (10–03) shows under its start date, and under "today"
   while it is still running.
-- **Live in prod since 2026-11-16** (PR #19). Rows created in prod Directus by the schema
-  script (not in git): policy "Foodtruck public schedule" `fdfc5d3d-75b6-4178-b5ec-1d5503c46740`,
+- **Before C2** (prod until January 2027): live since 2026-11-16 (PR #19) with the service
+  account. **Kept in Directus until C2's P8**, when the tokens are revoked (review B7). Rows
+  created in prod Directus by the schema script (not in git): policy "Foodtruck public schedule" `fdfc5d3d-75b6-4178-b5ec-1d5503c46740`,
   role with the same name `f885d19f-39cb-42df-9256-55024517c556`, `directus_access`
   `9382f770-99ec-4153-93c3-b6793a365ab7`, user `2388698b-266e-433b-9798-66061e7406b9`,
   `directus_permissions` id **329–334** (read on spaces, foodtrucks, foodtruck_bookings,
   space_blocked_dates; create + read on the log). No existing role, policy or permission
   was changed. Undo: `public-schedule-schema.sh prod revert` (deletes the log too).
-- The account's token is in the VPS `.env` (`PUBLIC_SCHEDULE_TOKEN`) and in
-  `glsfbg:~/.foodtruck-public-token-prod` (600). New token: delete that file and run
-  `apply` again, then update `.env` and rebuild.
+- The old token (`PUBLIC_SCHEDULE_TOKEN`) is in prod's pre-C2 `.env` and in
+  `glsfbg:~/.foodtruck-public-token-prod` (600). C2 code does not use it; P8 revokes it and
+  deletes the file. Same for `ASSISTANT_DIRECTUS_TOKEN`.
 - The log holds 250 imported rows from 2026 (`source = logg`, rebuilt from Directus'
   activity log); rows written by the app have `source = app`. The page only shows
   14 days back (`DAYS_BACK`), the older rows are there as a record.
@@ -259,8 +268,15 @@ The block-date dialog has two modes via a toggle:
   points to it, and we no longer maintain that pipeline.
 
 ### Environment Variables
-- `DIRECTUS_URL` / `NEXT_PUBLIC_DIRECTUS_URL` - Directus backend URL
-- `APP_URL` / `NEXT_PUBLIC_APP_URL` - Application URL (for password reset links)
+See `.env.example`. Build-args (inlined): `APP_URL`, `NEXT_PUBLIC_APP_URL`. Runtime only: `KONTO_APPNYCKEL`,
+`DATA_API_URL`, `DATA_API_APPNYCKEL`, `SMTP_HOST/PORT/USER/PASSWORD/FROM/EHLO`, `FOODTRUCK_MEJL_TILLATNA` (staging
+only), `LLM_*`, `MISTRAL_API_KEY`, `ASSISTANT_ENABLED`, `PUBLIC_SCHEDULE_ENABLED`. Gone with C2: `DIRECTUS_URL`,
+`NEXT_PUBLIC_DIRECTUS_URL`, `ASSISTANT_DIRECTUS_TOKEN`, `PUBLIC_SCHEDULE_TOKEN`.
+
+### Images and documents
+`/assets/<id>` on the app's own host (Caddy → data-api, which resizes with `?width=&height=&fit=`), helpers in
+`lib/assets.ts`. `next/image` uses the custom loader `lib/bild-loader.ts` (never `/_next/image`); no remote hosts.
+`documents.file` may come as an object or as a bare id: use `filId()`.
 
 ## Code Conventions
 - Use `@/` absolute imports
@@ -299,7 +315,7 @@ The block-date dialog has two modes via a toggle:
   `falkenbergcloud` project) went invalid, which is why we switched. The
   `NEXT_PUBLIC_GOOGLE_MAP*` lines were removed from the VPS `.env` the same day.
 
-- **Directus `spaces.location` map widget needs a Caddy CSP exception.** The
+- **(Before C2, while prod still runs Directus) Directus `spaces.location` map widget needs a Caddy CSP exception.** The
   Directus map field uses MapLibre GL, which spawns a `blob:` web worker and
   fetches tile data. The shared `(security_headers)` Caddy snippet has no
   `worker-src blob:` and a locked-down `connect-src`, so the map renders blank

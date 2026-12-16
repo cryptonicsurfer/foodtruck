@@ -4,7 +4,6 @@ import { useState, useEffect } from "react"
 import { format, addDays } from "date-fns"
 import { useRouter } from "next/navigation"
 import { findSlotBlock, slotTypeFromStart, seasonStatus as seasonStatusFor } from "@/lib/booking-rules"
-import { ProtectedRoute } from "@/components/protected-route"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { CustomSidebarTrigger } from "@/components/custom-sidebar-trigger"
@@ -14,7 +13,6 @@ import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { Soup, Calendar as CalendarIcon, MapPin, User, Check, AlertCircle, X, PanelLeftIcon, Clock, CircleCheck, Menu, Ban } from "lucide-react"
 import { useToast } from "@/components/ui/use-toast"
-import { useAuth } from "@/lib/auth-context"
 import {
   getAllSpaces,
   getBookingsForDateRange,
@@ -27,7 +25,6 @@ import {
 import { BookingRules } from "@/components/booking-rules"
 
 export default function BookingPage() {
-  const { user, logout } = useAuth()
   const router = useRouter()
   const { toast } = useToast()
   const today = new Date()
@@ -227,7 +224,7 @@ export default function BookingPage() {
   const isSpaceBooked = (spaceId: string, timeSlot: { start: string, end: string }) => {
     if (!bookings || !bookings.length) return false;
     // Guard against malformed time slots (null/missing start or end) so a single
-    // bad slot in Directus can't crash the whole booking page.
+    // bad slot in the data can't crash the whole booking page.
     if (!timeSlot || !timeSlot.start || !timeSlot.end) return false;
 
     const formatTimeString = (timeStr: string) => {
@@ -489,7 +486,7 @@ export default function BookingPage() {
   }
 
   return (
-    <ProtectedRoute>
+    <>
       <SidebarProvider defaultOpen={true}>
         <div className="flex h-screen w-full relative">
           <AppSidebar />
@@ -521,11 +518,11 @@ export default function BookingPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        logout();
-                        window.location.href = "/login";
+                        // the konto session decides: a reload goes to konto\'s login if it has ended
+                        window.location.reload();
                       }}
                     >
-                      Return to login
+                      Logga in igen
                     </Button>
                   )}
                 </div>
@@ -1008,6 +1005,6 @@ export default function BookingPage() {
           )}
         </div>
       </SidebarProvider>
-    </ProtectedRoute>
+    </>
   )
 }

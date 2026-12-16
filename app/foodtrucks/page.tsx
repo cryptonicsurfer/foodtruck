@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { ProtectedRoute } from "@/components/protected-route"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { CustomSidebarTrigger } from "@/components/custom-sidebar-trigger"
@@ -11,11 +10,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import { Soup, MapPin, Clock, Search, Calendar, ArrowRight, Menu } from "lucide-react"
-import { useAuth } from "@/lib/auth-context"
 import { getAllFoodTrucks } from "@/app/actions"
 
 export default function FoodTrucksListPage() {
-  const { user, logout } = useAuth()
   const router = useRouter()
   const [foodTrucks, setFoodTrucks] = useState<any[]>([])
   const [filteredFoodTrucks, setFilteredFoodTrucks] = useState<any[]>([])
@@ -79,7 +76,7 @@ export default function FoodTrucksListPage() {
   }, [])
 
   return (
-    <ProtectedRoute>
+    <>
       <SidebarProvider>
         <div className="flex h-screen w-full">
           <AppSidebar />
@@ -118,11 +115,11 @@ export default function FoodTrucksListPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        logout();
-                        router.push("/login");
+                        // the konto session decides: a reload goes to konto\'s login if it has ended
+                        window.location.reload();
                       }}
                     >
-                      Return to login
+                      Logga in igen
                     </Button>
                   )}
                 </div>
@@ -169,7 +166,7 @@ export default function FoodTrucksListPage() {
                     <div className="h-64 bg-muted relative overflow-hidden">
                       {truck.image ? (
                         <img 
-                          src={`${process.env.NEXT_PUBLIC_DIRECTUS_URL || 'https://cms.businessfalkenberg.se'}/assets/${truck.image}`}
+                          src={`/assets/${truck.image}`}
                           alt={truck.name}
                           className="absolute inset-0 w-full h-full object-cover object-center"
                           onError={(e) => {
@@ -227,6 +224,6 @@ export default function FoodTrucksListPage() {
           </div>
         </div>
       </SidebarProvider>
-    </ProtectedRoute>
+    </>
   )
 }

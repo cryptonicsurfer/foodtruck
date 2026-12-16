@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { ProtectedRoute } from "@/components/protected-route"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { CustomSidebarTrigger } from "@/components/custom-sidebar-trigger"
@@ -10,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button"
 import { FileText, ExternalLink, Download, ChevronDown, ChevronUp, Link as LinkIcon } from "lucide-react"
 import { getDocuments } from "@/app/actions"
+import { assetUrl, filId } from "@/lib/assets"
 
 interface Document {
   id: number
@@ -17,10 +17,11 @@ interface Document {
   description?: string
   link_type: 'url' | 'file'
   url?: string
-  file?: {
+  // An object with fields=*,file.*, or only the id when the relation isn't expanded (lib/assets.ts filId)
+  file?: string | {
     id: string
     filename_download: string
-  }
+  } | null
 }
 
 export default function LankarPage() {
@@ -57,19 +58,18 @@ export default function LankarPage() {
   }
 
   const getDocumentUrl = (doc: Document): string => {
-    if (doc.link_type === 'file' && doc.file) {
-      return `https://cms.businessfalkenberg.se/assets/${doc.file.id}`
-    }
+    const id = doc.link_type === 'file' ? filId(doc.file) : null
+    if (id) return assetUrl(id)
     return doc.url || ''
   }
 
   const isPdfUrl = (url: string) => {
     return url.toLowerCase().endsWith('.pdf') ||
-           url.includes('/assets/') // Directus assets are often PDFs
+           url.includes('/assets/') // uploaded files are often PDFs
   }
 
   return (
-    <ProtectedRoute>
+    <>
       <SidebarProvider defaultOpen={true}>
         <div className="flex h-screen w-full">
           <AppSidebar />
@@ -199,6 +199,6 @@ export default function LankarPage() {
           </div>
         </div>
       </SidebarProvider>
-    </ProtectedRoute>
+    </>
   )
 }

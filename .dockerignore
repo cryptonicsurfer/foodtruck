@@ -23,3 +23,4 @@ CLAUDE.md
 DEPLOY.md
 specs
 *.tsbuildinfo
+tests

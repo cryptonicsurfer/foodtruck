@@ -238,7 +238,7 @@ export function analyzeImpact(p: Proposal, data: Snapshot): Card {
     case "create_foodtrucker": {
       lines.push(`Foodtruck: ${p.foodtruck_name}`)
       lines.push(`Ägare: ${p.first_name} ${p.last_name}, ${p.email}`)
-      lines.push("Kontot skapas utan lösenord. Ägaren får ett mejl och väljer sitt eget lösenord.")
+      lines.push("Kontot skapas utan lösenord. Ägaren loggar in med en kod som skickas till e-postadressen.")
       const dupMail = data.foodtrucks.find((t) => t.user?.email?.toLowerCase() === p.email.toLowerCase())
       const dupName = data.foodtrucks.find((t) => normalizeName(t.name) === normalizeName(p.foodtruck_name))
       if (dupMail) warnings.push({ severity: "stopp", text: `E-postadressen har redan en foodtruck (${dupMail.name}).` })
@@ -258,7 +258,7 @@ export function analyzeImpact(p: Proposal, data: Snapshot): Card {
     }
     case "delete_foodtrucker": {
       const t = truckById.get(p.foodtruck_id)
-      lines.push(`Tar bort ${t?.name ?? "foodtrucken"}${p.delete_user && t?.user ? ` och kontot ${t.user.email}` : ""}. Det går inte att ångra i appen.`)
+      lines.push(`Tar bort ${t?.name ?? "foodtrucken"}${p.delete_user && t?.user ? ` och rollen Foodtrucker för ${t.user.email} (kontot finns kvar)` : ""}. Det går inte att ångra i appen.`)
       const future = data.bookings.filter((b) => spaceId(b.foodtruck) === p.foodtruck_id)
       if (future.length) warnings.push(warn("delete-with-bookings", list(future.map((b) => `${b.space?.name ?? ""} ${svDate(b.start)}`))))
       card = { title: "Ta bort foodtrucker", requireText: "bekräfta" }

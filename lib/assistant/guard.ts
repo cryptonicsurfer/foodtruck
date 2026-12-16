@@ -1,16 +1,14 @@
 /**
  * Every admin-assistant route starts with guard(): kill switch → same-origin → logged
- * in → foodtruck admin (Head of Foodtruck / Administrator) → per-user rate limit.
+ * in (konto's signature, checked here by kravAdmin() before any data-api call) → Head of Foodtruck → per-user rate
+ * limit.
  * Deny by default: a route that skips this is a bug.
  */
-import { cookies } from "next/headers"
-import { NextResponse } from "next/server"
-import { directusServer } from "@/lib/directus-server"
-import { hasAdminAccess } from "@/lib/admin-access"
-import { serverEnv } from "@/lib/env"
+import { NextResponse } from "next/server.js"
+import { kravAdmin, Nekad, type Anvandare } from "../anvandare.ts"
 
-export type Admin = { token: string; userId: string }
-
+/** Head of Foodtrucks identitet ur konto:s rubriker (lib/anvandare.ts). Ändringarna och loggen körs med chefens eget id. */
+export type Admin = { anv: Anvandare }
 export function assistantEnabled(): boolean {
   return process.env.ASSISTANT_ENABLED === "1"
 }
@@ -26,7 +24,7 @@ function sameOrigin(req: Request): boolean {
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host")
   try {
     const o = new URL(origin)
-    return o.host === host || o.origin === new URL(serverEnv.APP_URL).origin
+    return o.host === host || o.origin === new URL(process.env.APP_URL || "http://localhost:3000").origin
   } catch {
     return false
   }
@@ -51,46 +49,16 @@ export async function guard(req: Request, bucket: "chat" | "confirm" | "status")
   // Off → the feature doesn't exist (404, not 403)
   if (!assistantEnabled()) return deny(404, "Not found")
   if (!sameOrigin(req)) return deny(403, "Forbidden")
-  const jar = await cookies()
-  let token = jar.get("access_token")?.value
-  if (!token && !jar.get("refresh_token")) return deny(401, "Inte inloggad")
-  let me: Awaited<ReturnType<typeof directusServer.getCurrentUserWithRole>> | null = null
+  let anv: Anvandare
   try {
-    if (token) me = await directusServer.getCurrentUserWithRole(token)
-  } catch {
-    me = null
+    anv = await kravAdmin()
+  } catch (e) {
+    if (e instanceof Nekad) return deny(e.status, e.status === 401 ? "Inte inloggad" : "Bara för Head of Foodtruck")
+    throw e
   }
-  // The access token lives ~15 min; a chat can last longer. Renew once with the refresh token.
-  if (!me) {
-    token = await renew()
-    if (!token) return deny(401, "Inloggningen har gått ut. Ladda om sidan och logga in igen.")
-    try {
-      me = await directusServer.getCurrentUserWithRole(token)
-    } catch {
-      return deny(401, "Inloggningen har gått ut. Ladda om sidan och logga in igen.")
-    }
-  }
-  const userId = me.data.id
-  if (!(await hasAdminAccess(token!, me.data.role?.name))) return deny(403, "Bara för Head of Foodtruck")
   const limits = { chat: 30, confirm: 60, status: 120 }
-  if (rateLimited(`${bucket}:${userId}`, limits[bucket])) {
+  if (rateLimited(`${bucket}:${anv.id}`, limits[bucket])) {
     return deny(429, "Du har använt assistenten mycket den senaste timmen. Vänta en stund.")
   }
-  return { token: token!, userId }
-}
-
-/** Same cookies as the refreshToken server action in app/actions.ts. */
-async function renew(): Promise<string | undefined> {
-  const jar = await cookies()
-  const refresh = jar.get("refresh_token")?.value
-  if (!refresh) return undefined
-  try {
-    const { data } = await directusServer.refreshToken(refresh)
-    const opts = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict" as const, path: "/", maxAge: 60 * 60 }
-    jar.set("access_token", data.access_token, opts)
-    jar.set("refresh_token", data.refresh_token, opts)
-    return data.access_token
-  } catch {
-    return undefined
-  }
+  return { anv }
 }

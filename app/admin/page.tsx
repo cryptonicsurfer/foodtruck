@@ -1,9 +1,9 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { skapaAktor } from "@/lib/aktor"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
-import { ProtectedRoute } from "@/components/protected-route"
 import { AdminAssistant } from "@/components/admin-assistant"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
@@ -28,6 +28,7 @@ import { MultiDateCalendar, type CalendarBooking } from "@/components/multi-date
 import { SpaceDialog } from "@/components/space-dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { cn } from "@/lib/utils"
+import { assetUrl, filId, filNamn } from "@/lib/assets"
 import { slotKind, shortTimeRange, slotsCoveredByBlock, bookingsUnderBlock, blockDatesOfBooking } from "@/lib/booking-rules"
 import { format, startOfMonth, addMonths } from "date-fns"
 import { sv } from "date-fns/locale"
@@ -109,15 +110,14 @@ interface Document {
   description?: string
   link_type: 'url' | 'file'
   url?: string
-  file?: {
+  // An object with fields=*,file.*, or only the id when the relation isn't expanded (lib/assets.ts filId)
+  file?: string | {
     id: string
     filename_download: string
-  }
+  } | null
   status: string
   sort?: number
 }
-
-const DIRECTUS_URL = process.env.NEXT_PUBLIC_DIRECTUS_URL || "https://cms.businessfalkenberg.se"
 
 export default function AdminPage() {
   const { isAdmin, isLoading: authLoading } = useAuth()
@@ -173,6 +173,7 @@ export default function AdminPage() {
 
   // Add food truck dialog state
   const [addTruckDialog, setAddTruckDialog] = useState(false)
+  const [aktorFel, setAktorFel] = useState<string | null>(null)
   const [availableUsers, setAvailableUsers] = useState<AvailableUser[]>([])
   const [createNewUser, setCreateNewUser] = useState(false)
   const [newTruck, setNewTruck] = useState({
@@ -181,7 +182,6 @@ export default function AdminPage() {
     userId: "",
     // New user fields
     userEmail: "",
-    userPassword: "",
     userFirstName: "",
     userLastName: ""
   })
@@ -538,67 +538,27 @@ export default function AdminPage() {
 
   const handleCreateFoodTruck = async () => {
     if (!newTruck.name) return
-
     setCreatingTruck(true)
+    setAktorFel(null)
     try {
-      let userId = newTruck.userId
-
-      // If creating a new user
-      if (createNewUser) {
-        if (!newTruck.userEmail || !newTruck.userPassword || !newTruck.userFirstName || !newTruck.userLastName) {
-          setError("Fyll i alla användarfält")
-          setCreatingTruck(false)
-          return
-        }
-
-        const userResult = await adminCreateFoodTruckUser({
-          email: newTruck.userEmail,
-          password: newTruck.userPassword,
-          first_name: newTruck.userFirstName,
-          last_name: newTruck.userLastName
-        })
-
-        if (!userResult.success) {
-          setError(userResult.error || "Kunde inte skapa användare")
-          setCreatingTruck(false)
-          return
-        }
-
-        userId = userResult.data.id
-      }
-
-      if (!userId) {
-        setError("Välj en användare eller skapa en ny")
-        setCreatingTruck(false)
+      // Felet står i dialogen (aktorFel), inte i sidans felruta bakom den (klickproven av C2).
+      const r = await skapaAktor(newTruck, createNewUser, { skapaAnvandare: adminCreateFoodTruckUser, skapaVagn: adminCreateFoodTruck })
+      if (!r.ok) {
+        setAktorFel(r.fel)
         return
       }
-
-      const result = await adminCreateFoodTruck({
-        name: newTruck.name,
-        description: newTruck.description || undefined,
-        user: userId
+      await loadData()
+      setAddTruckDialog(false)
+      setNewTruck({
+        name: "",
+        description: "",
+        userId: "",
+        userEmail: "",
+        userFirstName: "",
+        userLastName: ""
       })
-
-      if (result.success) {
-        await loadData()
-        setAddTruckDialog(false)
-        setNewTruck({
-          name: "",
-          description: "",
-          userId: "",
-          userEmail: "",
-          userPassword: "",
-          userFirstName: "",
-          userLastName: ""
-        })
-        setCreateNewUser(false)
-        setError(null)
-      } else {
-        setError(result.error || "Kunde inte skapa foodtruck")
-      }
-    } catch (err) {
-      setError("Ett fel uppstod")
-      console.error(err)
+      setCreateNewUser(false)
+      setError(null)
     } finally {
       setCreatingTruck(false)
     }
@@ -622,7 +582,7 @@ export default function AdminPage() {
   }
 
   return (
-    <ProtectedRoute>
+    <>
       <SidebarProvider>
         <div className="flex min-h-screen w-full">
           <AppSidebar />
@@ -769,7 +729,7 @@ export default function AdminPage() {
                                     >
                                       {image ? (
                                         <img
-                                          src={`${DIRECTUS_URL}/assets/${image}?width=88&height=88&fit=cover`}
+                                          src={`/assets/${image}?width=88&height=88&fit=cover`}
                                           alt=""
                                           className="h-11 w-11 rounded-md object-cover shrink-0 bg-muted"
                                           onError={(e) => { (e.target as HTMLImageElement).style.visibility = "hidden" }}
@@ -1051,15 +1011,15 @@ export default function AdminPage() {
                                     <p className="text-sm text-muted-foreground">{doc.description}</p>
                                   )}
                                   <a
-                                    href={doc.link_type === 'file' && doc.file
-                                      ? `https://cms.businessfalkenberg.se/assets/${doc.file.id}`
+                                    href={doc.link_type === 'file' && filId(doc.file)
+                                      ? assetUrl(filId(doc.file)!)
                                       : doc.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="text-xs text-blue-600 hover:underline flex items-center gap-1 mt-1"
                                   >
                                     <ExternalLink size={12} />
-                                    {doc.link_type === 'file' ? doc.file?.filename_download : doc.url}
+                                    {doc.link_type === 'file' ? (filNamn(doc.file) ?? filId(doc.file)) : doc.url}
                                   </a>
                                 </div>
                               </div>
@@ -1167,11 +1127,11 @@ export default function AdminPage() {
                     className="rounded"
                   />
                   <Label htmlFor="deleteUser" className="cursor-pointer">
-                    Ta även bort användaren ({deleteDialog.truck.user.email})
+                    Ta även bort rollen Foodtrucker för {deleteDialog.truck.user.email}
                   </Label>
                 </div>
                 <p className="text-xs text-muted-foreground mt-2 ml-6">
-                  Om du bockar ur behålls användarkontot och kan kopplas till en ny foodtruck senare.
+                  Kontot raderas aldrig, men utan rollen kan det inte logga in i appen. Om du bockar ur behålls rollen och kontot kan kopplas till en ny foodtruck senare.
                 </p>
               </div>
             )}
@@ -1447,6 +1407,7 @@ export default function AdminPage() {
         {/* Add Food Truck Dialog */}
         <Dialog open={addTruckDialog} onOpenChange={(open) => {
           setAddTruckDialog(open)
+          setAktorFel(null)
           if (!open) {
             setCreateNewUser(false)
             setNewTruck({
@@ -1454,7 +1415,6 @@ export default function AdminPage() {
               description: "",
               userId: "",
               userEmail: "",
-              userPassword: "",
               userFirstName: "",
               userLastName: ""
             })
@@ -1530,15 +1490,9 @@ export default function AdminPage() {
                         onChange={(e) => setNewTruck(prev => ({ ...prev, userEmail: e.target.value }))}
                       />
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="userPassword">Lösenord *</Label>
-                      <Input
-                        id="userPassword"
-                        type="password"
-                        value={newTruck.userPassword}
-                        onChange={(e) => setNewTruck(prev => ({ ...prev, userPassword: e.target.value }))}
-                      />
-                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Inget lösenord: ägaren loggar in med en kod som skickas till e-postadressen.
+                    </p>
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -1565,6 +1519,11 @@ export default function AdminPage() {
                 )}
               </div>
             </div>
+            {aktorFel && (
+              <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {aktorFel}
+              </p>
+            )}
             <DialogFooter>
               <Button variant="outline" onClick={() => setAddTruckDialog(false)}>
                 Avbryt
@@ -1665,7 +1624,7 @@ export default function AdminPage() {
                   <div className="h-48 bg-muted relative shrink-0">
                     {image ? (
                       <img
-                        src={`${DIRECTUS_URL}/assets/${image}`}
+                        src={`/assets/${image}`}
                         alt={name}
                         className="absolute inset-0 w-full h-full object-cover"
                         onError={(e) => { (e.target as HTMLImageElement).src = "/food-truck-logo.svg" }}
@@ -1776,6 +1735,6 @@ export default function AdminPage() {
         {/* Shows itself only for admins when the assistant is switched on */}
         <AdminAssistant onChanged={() => { loadData(); if (scheduleLoaded) loadSchedule(true) }} />
       </SidebarProvider>
-    </ProtectedRoute>
+    </>
   )
 }

@@ -5,7 +5,10 @@ fleet. Replaces the old Vercel deploy (`foodtruck-zeta.vercel.app`).
 
 - **Public URL:** https://foodtruck.businessfalkenberg.se
 - **Container:** `foodtruck` — host `127.0.0.1:3009` → container `:3000`
-- **Backend:** Directus at https://cms.businessfalkenberg.se (same VPS)
+- **Backend (C2):** login through konto (Caddy `konto_skydd_<env> foodtruck <port>`), data through
+  data-api (konto mode, database `foodtruck`). Before C2: Directus. **Prod runs the Directus
+  version until C2's switch (January 2027).** C2 code goes to staging first (S5), never
+  straight to prod. The order of the switch is in konto `specs/c2-foodtruck.md` (P-steps).
 - **Repo / branch deployed:** `cryptonicsurfer/foodtruck` → `main`
 
 ## Status as of this prep
@@ -35,14 +38,30 @@ cd foodtruck
 
 `.env` is gitignored, so it does NOT arrive via git. Create it by hand:
 
-```bash
-cat > ~/foodtruck/.env <<'EOF'
-APP_URL=https://foodtruck.businessfalkenberg.se
-NEXT_PUBLIC_APP_URL=https://foodtruck.businessfalkenberg.se
-DIRECTUS_URL=https://cms.businessfalkenberg.se
-NEXT_PUBLIC_DIRECTUS_URL=https://cms.businessfalkenberg.se
-EOF
-```
+Names are in `.env.example` (C2). Values never in git or in chat:
+
+- `APP_URL`, `NEXT_PUBLIC_APP_URL` (build-args)
+- `KONTO_APPNYCKEL` (64 hex, from konto's app registration), `DATA_API_URL`,
+  `DATA_API_APPNYCKEL` (`da_foodtruck.…`, from data-api's key list)
+- `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_EHLO`
+  (the same `send@` mailbox as konto)
+- `FOODTRUCK_MEJL_TILLATNA`: **staging only, and required there**. The app refuses to
+  start with it set when `APP_URL` is prod, and without it when `APP_URL` is not prod.
+- `LLM_*`, `MISTRAL_API_KEY`, `ASSISTANT_ENABLED`, `PUBLIC_SCHEDULE_ENABLED`
+
+Gone with C2 (remove from an old `.env`): `DIRECTUS_URL`, `NEXT_PUBLIC_DIRECTUS_URL`,
+`ASSISTANT_DIRECTUS_TOKEN`, `PUBLIC_SCHEDULE_TOKEN`.
+
+**Network:** `docker-compose.yml` joins the external network `foodtruck-data`, where data-api
+answers (`DATA_API_URL`). The network is created by data-api's prod compose (bf-data-api
+`specs/b3-prod.md`) and **must exist before P4**, or `docker compose up` fails. At start the
+app calls `DATA_API_URL/server/ping` and logs the result (a `LARM:` line if it can't reach
+data-api); it does not stop the start.
+
+**Mail allowlist:** outside prod (`APP_URL` is not prod's host) the app refuses to start
+without a non-empty `FOODTRUCK_MEJL_TILLATNA`. In prod it refuses to start with one. `instrumentation.ts` stops the start
+(exit 1, names only) if `KONTO_APPNYCKEL`, `DATA_API_APPNYCKEL` or `DATA_API_URL` is
+missing or malformed.
 
 🗺️ **Maps need no key.** Since 2026-10-26 (#10) the map is MapLibre GL with
 OpenFreeMap tiles (`tiles.openfreemap.org`) — no API key, no billing. The old
@@ -52,10 +71,9 @@ still has them.
 ## Step 3 — build & run the container
 
 > `.env` is excluded by `.dockerignore` and never baked into the image (2026-10-24).
-> `NEXT_PUBLIC_*`, `APP_URL` and `DIRECTUS_URL` reach the build as build-args
-> (compose substitutes them from `.env`). All of them are inlined at build time —
-> `APP_URL`/`DIRECTUS_URL` via `next.config.ts` `env:`, server code included — so
-> changing one in `.env` needs a rebuild, not just a restart. After a rebuild,
+> `APP_URL` and `NEXT_PUBLIC_APP_URL` are the only build-args (compose substitutes them
+> from `.env`). They are inlined at build time via `next.config.ts` `env:`, so changing
+> one needs a rebuild. Everything else is read at runtime from `env_file`. After a rebuild,
 > remove the previous image (`docker image ls foodtruck-foodtruck` →
 > `docker image rm <old id>`) and run `docker builder prune -f`.
 
@@ -63,10 +81,16 @@ still has them.
 cd ~/foodtruck
 docker compose up -d --build
 docker compose logs -f      # watch for "✓ Ready", Ctrl-C to stop watching
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3009/   # expect 200
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3009/idag   # 200 (404 if PUBLIC_SCHEDULE_ENABLED is off)
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3009/       # 401: no konto signature
 ```
 
-## Step 4 — Caddy block  (needs sudo)
+## Step 4 — Caddy block
+
+> **C2:** the block lives in bf-ops `ops/caddy/Caddyfile` (deployed with
+> `bash ops/caddy/deploy.sh`, no sudo): `konto_skydd_<env> foodtruck <port>` with the
+> public paths (`/idag`, `/_next/static/*`, favicon/icons/robots/manifest),
+> `/assets/*` → data-api and `/_konto/*` → konto. The block below is the pre-C2 one.
 
 Add this to `/etc/caddy/Caddyfile` (e.g. near the other businessfalkenberg apps):
 
@@ -104,8 +128,10 @@ DNS already points at the VPS, so Caddy issues the TLS cert on the first request
 curl -sI https://foodtruck.businessfalkenberg.se/ | head -5   # 200 + valid TLS
 ```
 
-Open https://foodtruck.businessfalkenberg.se/booking in a browser, log in, and
-confirm the booking grid renders (no client-side exception) and the map loads.
+Open https://foodtruck.businessfalkenberg.se/booking in a browser, log in (konto: SSO for
+Heads of Foodtruck, a mail code for foodtruckers), and confirm the booking grid renders
+(no client-side exception) and the map loads. A booking sends a confirmation mail; a
+failure gives a `LARM: foodtruck bokningsmejl: …` line in `docker logs foodtruck`.
 
 ---
 
@@ -122,9 +148,10 @@ docker compose up -d --build
 
 - **Frej's Vercel deploy** (`foodtruck-zeta.vercel.app`) is now orphaned — no DNS
   points to it. It can keep running harmlessly; ask Frej to delete it when
-  convenient. It has **no DB write power on its own** — the app holds no service
-  token; all writes go through per-user Directus logins, and Directus is on this
-  VPS. The only standing backend access is whoever has a Directus *user* account.
+  convenient. It has **no DB write power on its own** (pre-C2 it wrote through
+  per-user Directus logins; after C2 the app writes through data-api with its app key).
 - **Port 3009** was free on the VPS (3008 = bidrag-screener, 3010 = miljo-halsa).
+- **Mail caps** (20 per user and day, 200 per day for the app) are counted in memory and
+  reset on restart.
 - Internal container port stays 3000 to match the rest of the fleet; host maps
   3009→3000.

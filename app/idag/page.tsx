@@ -4,8 +4,8 @@
  * cancelled (and when). Hidden from search engines (robots meta here, X-Robots-Tag in
  * next.config.ts). Shows foodtruck names only — no owner names or e-mail.
  *
- * Data comes through the read-only service account in lib/public-data.ts.
- * Off (404) unless PUBLIC_SCHEDULE_ENABLED=1 and PUBLIC_SCHEDULE_TOKEN is set.
+ * Data is read anonymously through data-api (lib/public-data.ts), with the public policy's fields only.
+ * Off (404) unless PUBLIC_SCHEDULE_ENABLED=1.
  */
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
@@ -21,6 +21,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false, nocache: true },
 }
 
+// Anonyma läsningar genom data-api (lib/public-data.ts). data-api:s tak per IP gäller inte appens anrop (bf-data-api
+// #30 M1), och appen har inget eget tak: se kommentaren vid req() i lib/public-data.ts.
 export default async function IdagPage({ searchParams }: { searchParams: Promise<{ d?: string }> }) {
   if (!publicScheduleEnabled()) notFound()
 
@@ -44,7 +46,8 @@ export default async function IdagPage({ searchParams }: { searchParams: Promise
       spaces,
       trucks: byTruck(spaces),
       cancelledKnown: data.cancelled !== null,
-      assetsUrl: `${process.env.NEXT_PUBLIC_DIRECTUS_URL || "https://cms.businessfalkenberg.se"}/assets`,
+      // Same host: Caddy sends /assets/* to data-api (never through /_next/image)
+      assetsUrl: "/assets",
     }
   } catch (e) {
     console.error("Publik sida: kunde inte hämta dagen:", e)

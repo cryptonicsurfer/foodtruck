@@ -109,7 +109,7 @@ export function longDay(day: string): string {
   )
 }
 
-/** An instant → "6 nov. 14:32" in Swedish time; a naive Directus timestamp is read as UTC. */
+/** An instant → "6 nov. 14:32" in Swedish time; a naive database timestamp is read as UTC. */
 export function stamp(iso: string | null | undefined): string | null {
   if (!iso) return null
   const d = new Date(withZone(iso))
@@ -117,7 +117,7 @@ export function stamp(iso: string | null | undefined): string | null {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d)
 }
 
-/** A Directus timestamp with an explicit zone; a naive one is UTC. */
+/** A database timestamp with an explicit zone; a naive one is UTC. */
 export function withZone(iso: string): string {
   return /[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`
 }

@@ -1,10 +1,11 @@
 /**
- * The admin assistant's tools. Read tools run directly with the user's token.
+ * The admin assistant's tools. Read tools run directly as the user (X-User-Id from konto's headers).
  * Propose tools never write anything but the log: they validate the arguments, build
  * a confirm card with analyzeImpact() and stop the turn. The change runs only when the
  * user presses Bekräfta (app/api/admin-assistant/confirm).
  */
-import { directusServer } from "@/lib/directus-server"
+import { dataApi } from "@/lib/data-api"
+import type { Anvandare } from "@/lib/anvandare"
 import { analyzeImpact, expandDates, type Card, type Proposal, type Slot, type Snapshot } from "./impact"
 import { matchSpaces, spacesNear } from "./match"
 import { geocode, reverseGeocode } from "./geo"
@@ -12,7 +13,7 @@ import { logProposal } from "./log"
 import type { ToolDef } from "./llm"
 import { POLICY } from "@/lib/foodtruck-policy"
 
-export type ToolContext = { token: string; userId: string; prompt: string }
+export type ToolContext = { anv: Anvandare; prompt: string }
 
 /** Shown to the user under the chat; the model gets `forModel`. */
 export type UiEvent =
@@ -43,15 +44,15 @@ export function todayStockholm(): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date())
 }
 
-export async function loadSnapshot(token: string): Promise<Snapshot> {
+export async function loadSnapshot(anv: Anvandare): Promise<Snapshot> {
   const today = todayStockholm()
   const until = new Date(Date.now() + 550 * 864e5).toISOString()
   const [spaces, bookings, blocks, trucks, rules] = await Promise.all([
-    directusServer.getAllSpaces(token),
-    directusServer.getBookingsForDateRange(`${today}T00:00:00`, until, token),
-    directusServer.getSpaceBlockedDates(token),
-    directusServer.getAllFoodTrucksWithUsers(token),
-    directusServer.getBookingRules(token).catch(() => ({ data: null })),
+    dataApi.getAllSpaces(anv),
+    dataApi.getBookingsForDateRange(`${today}T00:00:00`, until, anv),
+    dataApi.getSpaceBlockedDates(anv),
+    dataApi.getAllFoodTrucksWithUsers(anv),
+    dataApi.getBookingRules(anv).catch(() => ({ data: null })),
   ])
   return {
     today,
@@ -148,11 +149,11 @@ export const TOOLS: ToolDef[] = [
     maximum_days_ahead: int("max dagar framåt"),
     last_minute_booking_hours: int("timmar före start då sista-minuten gäller"),
   }),
-  fn("propose_create_foodtrucker", "Föreslå ny foodtrucker: konto + foodtruck. Ägaren får mejl och väljer eget lösenord. Fråga aldrig efter lösenord. Avslutar din tur.", {
+  fn("propose_create_foodtrucker", "Föreslå ny foodtrucker: konto + foodtruck. Ägaren loggar in med en kod via mejl, utan lösenord. Fråga aldrig efter lösenord. Avslutar din tur.", {
     first_name: str("förnamn"), last_name: str("efternamn"), email: str("e-post"), foodtruck_name: str("foodtruckens namn"), description: str("valfri beskrivning"),
   }, ["first_name", "last_name", "email", "foodtruck_name"]),
   fn("propose_set_foodtruck_active", "Föreslå att inaktivera (förstahandsval när någon 'ska bort') eller återaktivera en foodtruck. Avslutar din tur.", { foodtruck_id: int("foodtrucken"), active: { type: "boolean" } }, ["foodtruck_id", "active"]),
-  fn("propose_delete_foodtrucker", "Föreslå borttagning av foodtruck och konto. Bara när användaren uttryckligen vill ta bort, inte inaktivera. Avslutar din tur.", { foodtruck_id: int("foodtrucken"), delete_user: { type: "boolean", description: "ta bort kontot också" } }, ["foodtruck_id", "delete_user"]),
+  fn("propose_delete_foodtrucker", "Föreslå borttagning av foodtruck, och av ägarens roll som foodtrucker. Bara när användaren uttryckligen vill ta bort, inte inaktivera. Avslutar din tur.", { foodtruck_id: int("foodtrucken"), delete_user: { type: "boolean", description: "ta bort ägarens roll som foodtrucker också (kontot finns kvar)" } }, ["foodtruck_id", "delete_user"]),
 ]
 
 // ---------------------------------------------------------------------------
@@ -377,7 +378,7 @@ export async function runTool(name: string, rawArgs: string, ctx: ToolContext, g
       const proposal = buildProposal(name, a, data)
       if (proposal.kind === "create_space") proposal.address = await reverseGeocode(proposal.lng, proposal.lat)
       const card = analyzeImpact(proposal, data)
-      const id = await logProposal({ user: ctx.userId, prompt: ctx.prompt, proposal, card })
+      const id = await logProposal({ prompt: ctx.prompt, proposal, card }, ctx.anv)
       const summary = card.stopped
         ? `Kortet visas men kan inte bekräftas: ${card.warnings.filter((w) => w.severity === "stopp").map((w) => w.text).join(" ")}`
         : `Kortet visas för användaren${card.warnings.length ? ` med ${card.warnings.length} varning(ar)` : ""}. Vänta på Bekräfta/Avbryt.`

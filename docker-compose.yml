@@ -4,27 +4,36 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      # NEXT_PUBLIC_* are inlined at build time, and so are APP_URL/DIRECTUS_URL
+      # NEXT_PUBLIC_APP_URL is inlined at build time, and so is APP_URL
       # (next.config.ts `env:`). Compose auto-loads the sibling .env file for
       # these ${...} substitutions; .env itself is kept out of the image.
+      # Keys and SMTP are runtime only (env_file below), never build-args.
       args:
         APP_URL: ${APP_URL}
-        DIRECTUS_URL: ${DIRECTUS_URL}
-        NEXT_PUBLIC_DIRECTUS_URL: ${NEXT_PUBLIC_DIRECTUS_URL}
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
     container_name: foodtruck
     # Host 3009 -> container 3000. Bound to localhost; Caddy reverse-proxies it.
     ports:
       - "127.0.0.1:3009:3000"
-    # Runtime env. Note: APP_URL/DIRECTUS_URL are already inlined at build time
-    # (see args above); env_file keeps process.env consistent for anything else.
+    # Runtime env: KONTO_APPNYCKEL, DATA_API_URL, DATA_API_APPNYCKEL, SMTP_*, LLM_*
+    # and the rest (.env.example). instrumentation.ts refuses to start without
+    # valid keys. APP_URL is also inlined at build time (see args above).
     env_file:
       - .env
+    # data-api nås på nätet foodtruck-data (B3-5). Nätet skapas av data-api:s prod-compose (bf-data-api
+    # specs/b3-prod.md) och måste finnas före P4, annars startar inte containern.
+    networks:
+      - default
+      - foodtruck-data
     restart: unless-stopped
     healthcheck:
-      # Root is unauthenticated; auth-gated routes 307/401 — treat <500 as healthy.
+      # Without konto's signature every page answers 401 (middleware.ts) — treat <500 as healthy.
       test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))\""]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
+
+networks:
+  foodtruck-data:
+    external: true

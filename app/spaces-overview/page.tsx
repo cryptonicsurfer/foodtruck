@@ -2,19 +2,16 @@
 
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { ProtectedRoute } from "@/components/protected-route"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { CustomSidebarTrigger } from "@/components/custom-sidebar-trigger"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Soup, MapPin, PanelLeftIcon, Menu } from "lucide-react"
-import { useAuth } from "@/lib/auth-context"
 import { getAllSpaces } from "@/app/actions"
 import SpacesMap from "@/components/spaces-map"
 
 export default function SpacesOverviewPage() {
-  const { user, logout } = useAuth()
   const router = useRouter()
   const [spaces, setSpaces] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -67,7 +64,7 @@ export default function SpacesOverviewPage() {
   }, [])
 
   return (
-    <ProtectedRoute>
+    <>
       <SidebarProvider defaultOpen={true}>
         <div className="flex h-screen w-full relative">
           <AppSidebar />
@@ -99,11 +96,11 @@ export default function SpacesOverviewPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        logout();
-                        router.push("/login");
+                        // the konto session decides: a reload goes to konto\'s login if it has ended
+                        window.location.reload();
                       }}
                     >
-                      Return to login
+                      Logga in igen
                     </Button>
                   )}
                 </div>
@@ -141,6 +138,6 @@ export default function SpacesOverviewPage() {
           </div>
         </div>
       </SidebarProvider>
-    </ProtectedRoute>
+    </>
   )
 }

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { serverEnv } from "@/lib/env"
+import { assetUrl } from "@/lib/assets"
 
 interface FoodTruckDetailsProps {
   foodTruck: {
@@ -27,15 +27,8 @@ export function FoodTruckDetails({ foodTruck, onUpdate }: FoodTruckDetailsProps)
   const [error, setError] = useState("")
   const [isUploading, setIsUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
-  // Construct image URL, ensuring it's properly formatted
-  const constructImageUrl = (imageId: string | undefined) => {
-    if (!imageId) return null;
-    
-    const baseUrl = serverEnv.DIRECTUS_URL || 'https://cms.businessfalkenberg.se';
-    // Remove trailing slash if present
-    const cleanBaseUrl = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
-    return `${cleanBaseUrl}/assets/${imageId}`;
-  }
+  // /assets/<id> on the app's own host (data-api); next/image resizes through lib/bild-loader.ts
+  const constructImageUrl = (imageId: string | undefined) => (imageId ? assetUrl(imageId) : null)
   
   const [imagePreview, setImagePreview] = useState<string | null>(
     constructImageUrl(foodTruck?.image)

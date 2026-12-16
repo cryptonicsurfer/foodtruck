@@ -99,7 +99,7 @@ test("cancelledLate, distanceM, stamp", () => {
   const d = distanceM(56.88458683, 12.50452861, 56.88450052, 12.504646) // Klittervägen C → D
   assert.ok(d > 8 && d < 16, String(d))
   assert.equal(stamp(null), null)
-  assert.equal(stamp("2026-11-14T10:59:26.792"), "14 nov. 11:59") // naiv Directus-tid = UTC
+  assert.equal(stamp("2026-11-14T10:59:26.792"), "14 nov. 11:59") // naiv tidsstämpel ur databasen = UTC
 })
 
 test("buildDay: avbokning av ett pass över midnatt syns efter midnatt, så länge passet skulle ha pågått", () => {

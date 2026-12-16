@@ -1,7 +1,7 @@
 /**
  * POST /api/admin-assistant/confirm — run or cancel a proposal. Admin only (guard),
  * and only the user who got the card, only while it is pending and < 10 min old.
- * The change runs with the user's own token; the stored proposal is executed, never
+ * The change runs as the user (X-User-Id from konto's headers); the stored proposal is executed, never
  * anything from the request except the few fields the card lets the user edit.
  */
 import { NextResponse } from "next/server"
@@ -9,6 +9,7 @@ import { revalidatePath, revalidateTag } from "next/cache"
 import { guard } from "@/lib/assistant/guard"
 import { getLogRow, claimRow, finishRow, logProposal, withRowLock, PROPOSAL_TTL_MS } from "@/lib/assistant/log"
 import { analyzeImpact, type Proposal } from "@/lib/assistant/impact"
+import type { Anvandare } from "@/lib/anvandare"
 import { loadSnapshot } from "@/lib/assistant/tools"
 import { executeProposal } from "@/lib/assistant/execute"
 import { reverseGeocode } from "@/lib/assistant/geo"
@@ -58,25 +59,26 @@ export async function POST(req: Request) {
   if (typeof body?.id !== "string") return json({ error: "Förslaget finns inte." }, 404)
   // Everything from reading the row to writing the result runs under the row's lock
   // handle() catches everything after execution starts, so an error escaping it means nothing ran
-  const out = await withRowLock(body.id, () => handle(body, g.token, g.userId)).catch((e) => {
+  const out = await withRowLock(body.id, () => handle(body, g.anv)).catch((e) => {
     console.error("[assistant] confirm failed before execution:", (e as Error).message)
     return json({ error: "Något gick fel innan ändringen kördes. Inget ändrades. Prova igen." }, 503)
   })
   return out === "busy" ? json({ error: "Förslaget hanteras redan." }, 409) : out
 }
 
-async function handle(body: any, token: string, userId: string): Promise<NextResponse> {
-  const row = await getLogRow(body.id)
+async function handle(body: any, anv: Anvandare): Promise<NextResponse> {
+  const userId = anv.id
+  const row = await getLogRow(body.id, anv)
   // Someone else's card looks exactly like a missing one
   if (!row || row.user !== userId) return json({ error: "Förslaget finns inte." }, 404)
   if (row.status !== "pending") return json({ error: "Förslaget är redan hanterat." }, 409)
   if (Date.now() - Date.parse(row.date_created) > PROPOSAL_TTL_MS) {
-    if (await claimRow(row.id, "expired")) await finishRow(row.id, "expired", null).catch(() => {})
+    if (await claimRow(row.id, "expired", anv)) await finishRow(row.id, "expired", null, anv).catch(() => {})
     return json({ error: "Förslaget är äldre än 10 minuter. Be assistenten om ett nytt." }, 410)
   }
 
   if (body.action === "cancel") {
-    await claimRow(row.id, "cancelled")
+    await claimRow(row.id, "cancelled", anv)
     return json({ ok: true, message: "Avbrutet. Inget ändrades." })
   }
   if (body.action !== "confirm") return json({ error: "Felaktig förfrågan" }, 400)
@@ -88,14 +90,14 @@ async function handle(body: any, token: string, userId: string): Promise<NextRes
   let data: Awaited<ReturnType<typeof loadSnapshot>>
   let card: ReturnType<typeof analyzeImpact>
   try {
-    data = await loadSnapshot(token)
+    data = await loadSnapshot(anv)
     card = analyzeImpact(proposal, data)
   } catch (e) {
     console.error("[assistant] re-check failed:", (e as Error).message)
     return json({ error: "Kunde inte kontrollera läget just nu. Inget ändrades. Prova igen om en stund." }, 503)
   }
   if (card.stopped) {
-    if (await claimRow(row.id, "failed")) await finishRow(row.id, "failed", { reason: "stopp", warnings: card.warnings }).catch(() => {})
+    if (await claimRow(row.id, "failed", anv)) await finishRow(row.id, "failed", { reason: "stopp", warnings: card.warnings }, anv).catch(() => {})
     return json({ error: card.warnings.filter((w) => w.severity === "stopp").map((w) => w.text).join(" "), card }, 409)
   }
   if (card.requireText && body.typed !== card.requireText) {
@@ -103,24 +105,24 @@ async function handle(body: any, token: string, userId: string): Promise<NextRes
   }
   if (!sameWarnings(card, row.card)) {
     // Something changed since the card was shown (a new booking, an edited pin): show the new card, run nothing
-    if (!(await claimRow(row.id, "expired"))) return json({ error: "Förslaget är redan hanterat." }, 409)
-    await finishRow(row.id, "expired", { reason: "ändrat läge" }).catch(() => {})
-    const id = await logProposal({ user: userId, prompt: `${row.prompt} (nytt kort vid Bekräfta)`, proposal, card })
+    if (!(await claimRow(row.id, "expired", anv))) return json({ error: "Förslaget är redan hanterat." }, 409)
+    await finishRow(row.id, "expired", { reason: "ändrat läge" }, anv).catch(() => {})
+    const id = await logProposal({ prompt: `${row.prompt} (nytt kort vid Bekräfta)`, proposal, card }, anv)
     return json({ changed: true, id, card, proposal, message: "Läget har ändrats sedan kortet visades. Kontrollera det nya kortet." })
   }
 
-  if (!(await claimRow(row.id, "confirming"))) return json({ error: "Förslaget är redan hanterat." }, 409)
+  if (!(await claimRow(row.id, "confirming", anv))) return json({ error: "Förslaget är redan hanterat." }, 409)
   let result: Awaited<ReturnType<typeof executeProposal>>
   try {
-    result = await executeProposal(proposal, token, data)
+    result = await executeProposal(proposal, anv, data)
   } catch (e) {
     const message = (e as Error).message || "Något gick fel."
-    await finishRow(row.id, "failed", { error: message }).catch(() => {})
+    await finishRow(row.id, "failed", { error: message }, anv).catch(() => {})
     return json({ ok: false, message: `Det gick inte: ${message}` }, 500)
   }
   // The change is done: a failing log write must not turn it into an error (the user
   // would retry and do it twice). The row then stays "confirming", which can't run again.
-  await finishRow(row.id, result.ok ? "executed" : "failed", { ...result, ...(proposal !== row.proposal ? { proposal } : {}) })
+  await finishRow(row.id, result.ok ? "executed" : "failed", { ...result, ...(proposal !== row.proposal ? { proposal } : {}) }, anv)
     .catch((e) => console.error("[assistant] log write after execution failed:", (e as Error).message))
   revalidatePath("/admin")
   revalidatePath("/booking")

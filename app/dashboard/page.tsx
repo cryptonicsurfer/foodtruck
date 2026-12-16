@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { format } from "date-fns"
-import { ProtectedRoute } from "@/components/protected-route"
 import { useAuth } from "@/lib/auth-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -157,7 +156,7 @@ export default function Dashboard() {
   }, [])
 
   return (
-    <ProtectedRoute>
+    <>
       <SidebarProvider defaultOpen={true}>
         <div className="flex h-screen w-full relative">
           <AppSidebar />
@@ -502,6 +501,6 @@ export default function Dashboard() {
         </Dialog>
       </div>
       </SidebarProvider>
-    </ProtectedRoute>
+    </>
   )
 }
